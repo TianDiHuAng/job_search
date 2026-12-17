@@ -4,7 +4,7 @@ from fastapi import FastAPI
 
 from app import models  # noqa: F401  (ensure tables are registered on the metadata)
 from app.db import Base, engine
-from app.routers import auth
+from app.routers import auth, settings
 
 
 @asynccontextmanager
@@ -22,6 +22,7 @@ def create_app() -> FastAPI:
         return {"status": "ok"}
 
     app.include_router(auth.router)
+    app.include_router(settings.router)
 
     return app
 

@@ -23,3 +23,13 @@ class User(Base, table=True):
     password_hash: str
     role: str = Field(default="user")
     created_at: datetime = Field(default_factory=_utcnow)
+
+
+class Setting(Base, table=True):
+    """Per-user settings; the whole LLM config JSON is stored Fernet-encrypted."""
+
+    __tablename__ = "settings"
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="users.id", unique=True, index=True)
+    llm_config_enc: str

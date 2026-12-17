@@ -7,10 +7,13 @@ the shared ``server_secret``, and a 7-day expiry with ``sub=str(user.id)``.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
 import jwt
+from cryptography.fernet import Fernet
 
 from app.config import get_settings
 
@@ -48,3 +51,20 @@ def create_access_token(sub: str) -> str:
 def decode_token(token: str) -> dict:
     """Decode/verify ``token``; raises ``jwt.PyJWTError`` on any failure."""
     return jwt.decode(token, get_settings().server_secret, algorithms=[ALGORITHM])
+
+
+def _fernet() -> Fernet:
+    """Return a Fernet instance keyed deterministically from ``server_secret``."""
+    digest = hashlib.sha256(get_settings().server_secret.encode("utf-8")).digest()
+    key = base64.urlsafe_b64encode(digest)
+    return Fernet(key)
+
+
+def encrypt_str(s: str) -> str:
+    """Encrypt ``s`` with Fernet and return the URL-safe token as text."""
+    return _fernet().encrypt(s.encode("utf-8")).decode("utf-8")
+
+
+def decrypt_str(t: str) -> str:
+    """Decrypt a token produced by :func:`encrypt_str` back to plaintext."""
+    return _fernet().decrypt(t.encode("utf-8")).decode("utf-8")

@@ -49,6 +49,20 @@ def session_fixture(engine):
         yield session
 
 
+@pytest.fixture
+def auth_headers(client):
+    """Register and log in a fixture user; return a ready ``Bearer`` header.
+
+    The DB is fresh per test, so the fixed email cannot collide across tests.
+    """
+    email = "fixture@x.com"
+    password = "pass123"
+    client.post("/api/auth/register", json={"email": email, "password": password})
+    login = client.post("/api/auth/login", json={"email": email, "password": password})
+    token = login.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
 @pytest.fixture(name="client")
 def client_fixture(engine):
     """A ``TestClient`` whose DB dependency uses this test's isolated engine."""
