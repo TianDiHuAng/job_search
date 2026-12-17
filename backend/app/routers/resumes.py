@@ -17,6 +17,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, ConfigDict
+from sqlalchemy import update
 from sqlmodel import Session, select
 
 from app.db import get_session
@@ -28,6 +29,7 @@ router = APIRouter(prefix="/api/resumes", tags=["resumes"])
 
 _DEFAULT_NAME = "未命名简历"
 _DEFAULT_TEMPLATE = "ats-single"
+_STALE_DETAIL = "Resume was modified since it was loaded; reload it before saving again"
 
 
 class ResumeListItem(BaseModel):
@@ -219,31 +221,47 @@ def update_resume(
     When ``base_updated_at`` is supplied it must match the stored ``updated_at``
     exactly (after normalizing to UTC); otherwise the request is refused with
     **409** and nothing is written.
+
+    The comparison happens **inside** the ``UPDATE``'s ``WHERE`` clause, so the
+    check and the write are one atomic statement: a row that changed after this
+    request read it matches zero rows, and the guard cannot be lost to the
+    read→write window.
     """
     resume = _get_owned_or_404(session, resume_id, current_user)
 
+    base: datetime | None = None
     if payload.base_updated_at is not None:
         base = _parse_timestamp(payload.base_updated_at)
-        if base is None or base != _as_utc(resume.updated_at):
+        if base is None:
             raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=(
-                    "Resume was modified since it was loaded; "
-                    "reload it before saving again"
-                ),
+                status_code=status.HTTP_409_CONFLICT, detail=_STALE_DETAIL
             )
 
+    values: dict[str, Any] = {}
     if payload.name is not None:
-        resume.name = payload.name
+        values["name"] = payload.name
     if payload.data is not None:
-        resume.data = _normalize_data(payload.data)
+        values["data"] = _normalize_data(payload.data)
     if payload.template_id is not None:
-        resume.template_id = payload.template_id
+        values["template_id"] = payload.template_id
     if payload.theme is not None:
-        resume.theme = payload.theme
-    resume.updated_at = _bump_updated_at(resume.updated_at)
+        values["theme"] = payload.theme
+    values["updated_at"] = _bump_updated_at(resume.updated_at)
 
-    session.add(resume)
+    statement = update(Resume).where(
+        Resume.id == resume_id, Resume.user_id == current_user.id
+    )
+    if base is not None:
+        statement = statement.where(Resume.updated_at == base)
+
+    result = session.execute(
+        statement.values(**values).execution_options(synchronize_session=False)
+    )
+    if result.rowcount == 0:
+        # The row moved on (or vanished) between the read and the write; the
+        # conditional UPDATE wrote nothing.
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_STALE_DETAIL)
+
     session.commit()
     session.refresh(resume)
     return _to_out(resume)

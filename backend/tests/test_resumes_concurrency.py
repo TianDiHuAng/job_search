@@ -25,6 +25,97 @@ def _get(client, headers, resume_id: int) -> dict:
     return response.json()
 
 
+def _force_row(
+    engine, resume_id: int, *, name: str, updated_at: datetime
+) -> None:
+    """Commit a write through another Session, as a second tab would."""
+    from sqlalchemy import update
+    from sqlmodel import Session
+
+    from app.models import Resume
+
+    with Session(engine) as other:
+        other.execute(
+            update(Resume)
+            .where(Resume.id == resume_id)
+            .values(name=name, updated_at=updated_at)
+        )
+        other.commit()
+
+
+def test_concurrent_commit_between_read_and_patch_is_409(client, auth_headers, engine):
+    """A token read before another tab's commit must not overwrite that commit."""
+    rid = _create(client, auth_headers)["id"]
+    stale = _get(client, auth_headers, rid)["updated_at"]
+
+    _force_row(
+        engine,
+        rid,
+        name="另一个标签页",
+        updated_at=datetime(2030, 1, 1, tzinfo=timezone.utc),
+    )
+
+    response = client.patch(
+        f"/api/resumes/{rid}",
+        json={
+            "name": "过期覆盖",
+            "data": {"summary": "过期内容"},
+            "base_updated_at": stale,
+        },
+        headers=auth_headers,
+    )
+    assert response.status_code == 409
+
+    got = _get(client, auth_headers, rid)
+    assert got["name"] == "另一个标签页"
+    assert got["data"]["summary"] == ""
+
+
+def test_write_raced_after_the_handler_read_is_409(client, auth_headers, engine, monkeypatch):
+    """The guard must hold inside the read→write window, not just before it.
+
+    The patched loader hands the handler a stale in-memory row while another
+    Session has already committed a newer one: a check-then-write implementation
+    compares equal and overwrites (200), an atomic conditional UPDATE matches no
+    row and refuses (409).
+    """
+    from app.routers import resumes as resumes_router
+
+    rid = _create(client, auth_headers)["id"]
+    stale = _get(client, auth_headers, rid)["updated_at"]
+    original = resumes_router._get_owned_or_404
+
+    def read_then_concurrent_commit(session, resume_id, user):
+        resume = original(session, resume_id, user)
+        _force_row(
+            engine,
+            resume_id,
+            name="竞态写入",
+            updated_at=datetime(2030, 1, 1, tzinfo=timezone.utc),
+        )
+        return resume
+
+    monkeypatch.setattr(
+        resumes_router, "_get_owned_or_404", read_then_concurrent_commit
+    )
+    response = client.patch(
+        f"/api/resumes/{rid}",
+        json={
+            "name": "过期覆盖",
+            "data": {"summary": "过期内容"},
+            "base_updated_at": stale,
+        },
+        headers=auth_headers,
+    )
+    monkeypatch.setattr(resumes_router, "_get_owned_or_404", original)
+
+    assert response.status_code == 409
+    got = _get(client, auth_headers, rid)
+    assert got["name"] == "竞态写入"
+    assert got["data"]["summary"] == ""
+    assert got["updated_at"].startswith("2030-01-01T00:00:00")
+
+
 def test_stale_base_updated_at_409(client, auth_headers):
     rid = client.post("/api/resumes", json={"name":"c"}, headers=auth_headers).json()["id"]
     old = client.get(f"/api/resumes/{rid}", headers=auth_headers).json()["updated_at"]
