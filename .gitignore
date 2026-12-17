@@ -1,0 +1,27 @@
+# runtime data
+data/
+*.db
+*.sqlite3
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# node
+node_modules/
+dist/
+.vite/
+
+# env & secrets
+.env
+.env.local
+
+# sdd scratch
+.superpowers/
+
+# os
+.DS_Store
+Thumbs.db
