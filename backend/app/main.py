@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app import models  # noqa: F401  (ensure tables are registered on the metadata)
 from app.config import get_settings
 from app.db import Base, engine
-from app.routers import auth, resumes, settings, templates
+from app.routers import auth, export, resumes, settings, templates
 
 
 @asynccontextmanager
@@ -38,6 +38,7 @@ def create_app() -> FastAPI:
     app.include_router(settings.router)
     app.include_router(resumes.router)
     app.include_router(templates.router)
+    app.include_router(export.router)
 
     return app
 
