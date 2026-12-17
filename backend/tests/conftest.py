@@ -63,6 +63,21 @@ def auth_headers(client):
     return {"Authorization": f"Bearer {token}"}
 
 
+@pytest.fixture
+def other_auth_headers(client):
+    """Register and log in a SECOND, distinct user; return ``Bearer`` headers.
+
+    Used to prove per-user isolation: a resource owned by the ``auth_headers``
+    user must be invisible (404) to this one.
+    """
+    email = "other@x.com"
+    password = "pass456"
+    client.post("/api/auth/register", json={"email": email, "password": password})
+    login = client.post("/api/auth/login", json={"email": email, "password": password})
+    token = login.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
 @pytest.fixture(name="client")
 def client_fixture(engine):
     """A ``TestClient`` whose DB dependency uses this test's isolated engine."""
