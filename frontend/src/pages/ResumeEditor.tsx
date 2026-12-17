@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import api from "../api/client";
@@ -7,6 +7,7 @@ import {
   useDebouncedAutosave,
   type AutosaveStatus,
 } from "../editor/useDebouncedAutosave";
+import { renderTemplate } from "../templates";
 import type { Resume, ResumeData } from "../types/resume";
 
 const STATUS_LABEL: Record<AutosaveStatus, string> = {
@@ -26,6 +27,44 @@ function statusClassName(status: AutosaveStatus): string {
     return "text-emerald-600";
   }
   return "text-slate-500";
+}
+
+/** Selectable templates, mirroring `GET /api/templates`. */
+const TEMPLATE_OPTIONS = [
+  { id: "ats-single", label: "ATS 单栏" },
+  { id: "modern-two", label: "现代双栏" },
+] as const;
+
+/** A4 at ~96dpi: the templates are authored at fixed 210mm width. */
+const PREVIEW_PAGE_WIDTH = 794;
+const PREVIEW_PAGE_HEIGHT = 1123;
+const PREVIEW_SCALE = 0.4;
+
+/** Scaled, live render of the selected template; re-renders with every edit. */
+function TemplatePreview({
+  templateId,
+  data,
+}: {
+  templateId: string;
+  data: ResumeData;
+}) {
+  return (
+    <div
+      className="mt-4 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm"
+      style={{ height: Math.round(PREVIEW_PAGE_HEIGHT * PREVIEW_SCALE) }}
+    >
+      <div
+        aria-label={`${templateId} 模板实时预览`}
+        style={{
+          width: PREVIEW_PAGE_WIDTH,
+          transform: `scale(${PREVIEW_SCALE})`,
+          transformOrigin: "top left",
+        }}
+      >
+        {renderTemplate(templateId, data)}
+      </div>
+    </div>
+  );
 }
 
 function CenteredNotice({ title, message }: { title: string; message: string }) {
@@ -53,6 +92,12 @@ export default function ResumeEditor() {
   const [resume, setResume] = useState<Resume | null>(null);
   const [data, setData] = useState<ResumeData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [switchingTemplate, setSwitchingTemplate] = useState(false);
+  const [templateError, setTemplateError] = useState<string | null>(null);
+
+  // Latest `updated_at` observed for this document. Kept in a ref so a template
+  // switch can send the same optimistic token the autosave hook is using.
+  const tokenRef = useRef<string | null>(null);
 
   // Full-replace contract: every autosave PUTs the complete `data` object back,
   // guarded by the `updated_at` the document was loaded from.
@@ -62,6 +107,7 @@ export default function ResumeEditor() {
         data: next,
         base_updated_at: baseUpdatedAt,
       });
+      tokenRef.current = saved.updated_at;
       return saved.updated_at;
     },
     [resumeId],
@@ -78,12 +124,15 @@ export default function ResumeEditor() {
     setResume(null);
     setData(null);
     setLoadError(null);
+    setTemplateError(null);
+    tokenRef.current = null;
     api
       .get<Resume>(`/resumes/${resumeId}`)
       .then(({ data: loaded }) => {
         if (cancelled) {
           return;
         }
+        tokenRef.current = loaded.updated_at;
         setResume(loaded);
         setData(loaded.data);
         reset(loaded.updated_at);
@@ -103,6 +152,42 @@ export default function ResumeEditor() {
     enqueue(next);
   }
 
+  /**
+   * Persist a new `template_id` while keeping autosave consistent: every PATCH
+   * bumps `updated_at`, so the switch sends the current data + token together
+   * and then adopts the returned token for the next autosave.
+   */
+  async function handleTemplateChange(nextTemplateId: string): Promise<void> {
+    if (
+      !resume ||
+      !data ||
+      nextTemplateId === resume.template_id ||
+      switchingTemplate
+    ) {
+      return;
+    }
+    const previousResume = resume;
+    setTemplateError(null);
+    setSwitchingTemplate(true);
+    setResume({ ...resume, template_id: nextTemplateId });
+    try {
+      const { data: saved } = await api.patch<Resume>(`/resumes/${resumeId}`, {
+        template_id: nextTemplateId,
+        data,
+        base_updated_at: tokenRef.current ?? previousResume.updated_at,
+      });
+      tokenRef.current = saved.updated_at;
+      setResume(saved);
+      setData(saved.data);
+      reset(saved.updated_at);
+    } catch {
+      setResume(previousResume);
+      setTemplateError("模板切换失败，请重试。");
+    } finally {
+      setSwitchingTemplate(false);
+    }
+  }
+
   if (loadError) {
     return <CenteredNotice title="无法打开简历" message={loadError} />;
   }
@@ -110,9 +195,6 @@ export default function ResumeEditor() {
   if (!resume || !data) {
     return <CenteredNotice title="加载中…" message="正在获取简历内容。" />;
   }
-
-  const previewName = data.basics?.name || "你的姓名";
-  const previewHeadline = data.basics?.headline || "一句话标题";
 
   return (
     <div className="min-h-screen bg-slate-100">
@@ -171,20 +253,46 @@ export default function ResumeEditor() {
 
         <aside className="lg:col-span-1">
           <div className="lg:sticky lg:top-6 rounded-xl border border-slate-200 bg-white p-5">
-            <h2 className="text-sm font-semibold text-slate-900">预览</h2>
-            <p className="mt-1 text-xs text-slate-500">
-              模板渲染将在下一步接入，这里暂时是占位区域。
-            </p>
-            <div className="mt-4 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4">
-              <p className="text-base font-semibold text-slate-800">{previewName}</p>
-              <p className="mt-0.5 text-xs text-slate-500">{previewHeadline}</p>
-              <div className="mt-4 space-y-2" aria-hidden="true">
-                <div className="h-2 w-4/5 rounded bg-slate-200" />
-                <div className="h-2 w-full rounded bg-slate-200" />
-                <div className="h-2 w-3/4 rounded bg-slate-200" />
-                <div className="h-2 w-2/3 rounded bg-slate-200" />
-              </div>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-slate-900">预览</h2>
+              <span className="text-xs text-slate-400">实时</span>
             </div>
+
+            <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="选择模板">
+              {TEMPLATE_OPTIONS.map((option) => {
+                const active = resume.template_id === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={active}
+                    disabled={
+                      switchingTemplate || status === "conflict" || status === "saving"
+                    }
+                    onClick={() => void handleTemplateChange(option.id)}
+                    className={
+                      active
+                        ? "rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white disabled:opacity-60"
+                        : "rounded-md border border-slate-300 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                    }
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {templateError ? (
+              <p role="alert" className="mt-2 text-xs text-amber-700">
+                {templateError}
+              </p>
+            ) : null}
+
+            <p className="mt-2 text-xs text-slate-500">
+              预览使用所选模板，随右侧编辑实时更新。
+            </p>
+
+            <TemplatePreview templateId={resume.template_id} data={data} />
           </div>
         </aside>
       </main>
