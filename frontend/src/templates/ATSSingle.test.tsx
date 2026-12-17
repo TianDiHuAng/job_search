@@ -70,3 +70,11 @@ test("renderTemplate falls back to ats-single for an unknown id", () => {
   render(<>{renderTemplate("does-not-exist", SAMPLE)}</>);
   expect(screen.getByText("张三")).toBeTruthy();
 });
+
+test.each(["constructor", "toString", "__proto__"])(
+  "renderTemplate falls back for prototype-inherited id %s",
+  (id) => {
+    render(<>{renderTemplate(id, SAMPLE)}</>);
+    expect(screen.getByText("张三")).toBeTruthy();
+  },
+);

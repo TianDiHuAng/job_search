@@ -1,18 +1,26 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties } from "react";
 
 import type { ResumeData } from "../types/resume";
 import {
+  COLOR,
   FONT_STACK,
   PRINT_CSS,
+  Section,
+  EntryList,
+  type EntryStyles,
   basicsOf,
+  bulletListBase,
   contactParts,
-  dateRange,
+  entryHeaderBase,
+  entrySubtitleBase,
+  entryTitleStyle,
+  inlineLineBase,
+  paragraphStyle,
+  periodBase,
   readEntries,
   readList,
   readString,
 } from "./shared";
-
-const ACCENT = "#0f766e";
 
 const pageStyle: CSSProperties = {
   width: "210mm",
@@ -21,7 +29,7 @@ const pageStyle: CSSProperties = {
   display: "grid",
   gridTemplateColumns: "35% 65%",
   background: "#ffffff",
-  color: "#1f2937",
+  color: COLOR.base,
   fontFamily: FONT_STACK,
   fontSize: "12px",
   lineHeight: 1.55,
@@ -30,7 +38,7 @@ const pageStyle: CSSProperties = {
 const sidebarStyle: CSSProperties = {
   background: "#eef5f4",
   padding: "14mm 7mm",
-  color: "#1f2937",
+  color: COLOR.base,
 };
 
 const mainStyle: CSSProperties = {
@@ -42,14 +50,14 @@ const nameStyle: CSSProperties = {
   fontSize: "23px",
   fontWeight: 700,
   letterSpacing: "0.5px",
-  color: "#111827",
+  color: COLOR.ink,
   lineHeight: 1.25,
 };
 
 const headlineStyle: CSSProperties = {
   margin: "4px 0 0",
   fontSize: "12.5px",
-  color: ACCENT,
+  color: COLOR.accent,
   fontWeight: 600,
 };
 
@@ -57,7 +65,7 @@ const contactListStyle: CSSProperties = {
   margin: "10px 0 0",
   padding: 0,
   listStyle: "none",
-  color: "#374151",
+  color: COLOR.body,
   fontSize: "11.5px",
 };
 
@@ -73,93 +81,26 @@ const mainSectionStyle: CSSProperties = { marginTop: "16px" };
 const sectionTitleBase: CSSProperties = {
   margin: 0,
   paddingBottom: "3px",
-  borderBottom: `1px solid #cbd5e1`,
+  borderBottom: "1px solid #cbd5e1",
   fontSize: "11.5px",
   fontWeight: 700,
   letterSpacing: "1px",
   textTransform: "uppercase",
-  color: ACCENT,
+  color: COLOR.accent,
 };
 
-const sectionBodyStyle: CSSProperties = { marginTop: "8px" };
+const inlineLineStyle: CSSProperties = { ...inlineLineBase, margin: "0 0 5px" };
 
-const entryStyle: CSSProperties = { marginBottom: "11px" };
-
-const entryHeaderStyle: CSSProperties = {
-  display: "flex",
-  justifyContent: "space-between",
-  alignItems: "baseline",
-  gap: "10px",
+/** Modern spacing/typography layered over the shared entry tokens. */
+const entryStyles: EntryStyles = {
+  entry: { marginBottom: "11px" },
+  header: { ...entryHeaderBase, gap: "10px" },
+  title: entryTitleStyle,
+  subtitle: { ...entrySubtitleBase, fontSize: "11.5px" },
+  period: { ...periodBase, fontSize: "10.5px" },
+  paragraph: paragraphStyle,
+  bullets: { ...bulletListBase, paddingLeft: "16px" },
 };
-
-const entryTitleStyle: CSSProperties = {
-  fontSize: "12.5px",
-  fontWeight: 600,
-  color: "#111827",
-};
-
-const entrySubtitleStyle: CSSProperties = {
-  marginLeft: "6px",
-  fontSize: "11.5px",
-  color: "#4b5563",
-};
-
-const periodStyle: CSSProperties = {
-  fontSize: "10.5px",
-  color: "#6b7280",
-  whiteSpace: "nowrap",
-};
-
-const paragraphStyle: CSSProperties = {
-  margin: "3px 0 0",
-  color: "#374151",
-};
-
-const bulletListStyle: CSSProperties = {
-  margin: "4px 0 0",
-  paddingLeft: "16px",
-  color: "#374151",
-};
-
-const inlineLineStyle: CSSProperties = {
-  margin: "0 0 5px",
-  color: "#374151",
-};
-
-function Section({
-  title,
-  variant,
-  children,
-}: {
-  title: string;
-  variant: "side" | "main";
-  children: ReactNode;
-}) {
-  return (
-    <section
-      className="resume-section"
-      style={variant === "side" ? sideSectionStyle : mainSectionStyle}
-    >
-      <h2 style={sectionTitleBase}>{title}</h2>
-      <div style={sectionBodyStyle}>{children}</div>
-    </section>
-  );
-}
-
-function Bullets({ items }: { items: string[] }) {
-  if (items.length === 0) {
-    return null;
-  }
-  return (
-    <ul style={bulletListStyle}>
-      {items.map((item, index) => (
-        <li key={index} style={{ margin: "1px 0" }}>
-          {item}
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 /**
  * Two-column modern layout: a tinted sidebar for contact/skills and a wide
@@ -198,21 +139,21 @@ export function ModernTwo({ data }: { data: ResumeData }) {
         ) : null}
 
         {skills.length > 0 ? (
-          <Section title="技能" variant="side">
+          <Section title="技能" titleStyle={sectionTitleBase} style={sideSectionStyle}>
             {skills.map((item, index) => {
               const skill = readString(item, "name");
               const level = readString(item, "level");
               const keywords = readList(item, "keywords");
               return (
                 <div className="resume-entry" key={index} style={{ marginBottom: "7px" }}>
-                  {skill ? (
-                    <div style={entryTitleStyle}>{skill}</div>
-                  ) : null}
+                  {skill ? <div style={entryTitleStyle}>{skill}</div> : null}
                   {level ? (
-                    <div style={{ fontSize: "11px", color: "#4b5563" }}>{level}</div>
+                    <div style={{ fontSize: "11px", color: COLOR.muted }}>
+                      {level}
+                    </div>
                   ) : null}
                   {keywords.length > 0 ? (
-                    <div style={{ fontSize: "11px", color: "#6b7280" }}>
+                    <div style={{ fontSize: "11px", color: COLOR.subtle }}>
                       {keywords.join("、")}
                     </div>
                   ) : null}
@@ -223,7 +164,7 @@ export function ModernTwo({ data }: { data: ResumeData }) {
         ) : null}
 
         {languages.length > 0 ? (
-          <Section title="语言能力" variant="side">
+          <Section title="语言能力" titleStyle={sectionTitleBase} style={sideSectionStyle}>
             {languages.map((item, index) => {
               const language = readString(item, "language");
               const fluency = readString(item, "fluency");
@@ -231,7 +172,7 @@ export function ModernTwo({ data }: { data: ResumeData }) {
                 <p key={index} style={inlineLineStyle}>
                   <span style={entryTitleStyle}>{language || "语言"}</span>
                   {fluency ? (
-                    <span style={entrySubtitleStyle}>{fluency}</span>
+                    <span style={entryStyles.subtitle}>{fluency}</span>
                   ) : null}
                 </p>
               );
@@ -240,7 +181,7 @@ export function ModernTwo({ data }: { data: ResumeData }) {
         ) : null}
 
         {awards.length > 0 ? (
-          <Section title="荣誉奖项" variant="side">
+          <Section title="荣誉奖项" titleStyle={sectionTitleBase} style={sideSectionStyle}>
             {awards.map((item, index) => {
               const title = readString(item, "title");
               const awarder = readString(item, "awarder");
@@ -249,10 +190,14 @@ export function ModernTwo({ data }: { data: ResumeData }) {
                 <div className="resume-entry" key={index} style={{ marginBottom: "7px" }}>
                   <div style={entryTitleStyle}>{title || "荣誉奖项"}</div>
                   {awarder ? (
-                    <div style={{ fontSize: "11px", color: "#4b5563" }}>{awarder}</div>
+                    <div style={{ fontSize: "11px", color: COLOR.muted }}>
+                      {awarder}
+                    </div>
                   ) : null}
                   {date ? (
-                    <div style={{ fontSize: "10.5px", color: "#6b7280" }}>{date}</div>
+                    <div style={{ fontSize: "10.5px", color: COLOR.subtle }}>
+                      {date}
+                    </div>
                   ) : null}
                 </div>
               );
@@ -263,87 +208,26 @@ export function ModernTwo({ data }: { data: ResumeData }) {
 
       <main style={mainStyle}>
         {summary ? (
-          <Section title="个人简介" variant="main">
+          <Section title="个人简介" titleStyle={sectionTitleBase} style={mainSectionStyle}>
             <p style={paragraphStyle}>{summary}</p>
           </Section>
         ) : null}
 
         {work.length > 0 ? (
-          <Section title="工作经历" variant="main">
-            {work.map((item, index) => {
-              const company = readString(item, "name");
-              const position = readString(item, "position");
-              const period = dateRange(
-                readString(item, "startDate"),
-                readString(item, "endDate"),
-              );
-              const detail = readString(item, "summary");
-              return (
-                <div className="resume-entry" key={index} style={entryStyle}>
-                  <div style={entryHeaderStyle}>
-                    <div>
-                      <span style={entryTitleStyle}>
-                        {position || company || "工作经历"}
-                      </span>
-                      {position && company ? (
-                        <span style={entrySubtitleStyle}>{company}</span>
-                      ) : null}
-                    </div>
-                    {period ? <span style={periodStyle}>{period}</span> : null}
-                  </div>
-                  {detail ? <p style={paragraphStyle}>{detail}</p> : null}
-                  <Bullets items={readList(item, "highlights")} />
-                </div>
-              );
-            })}
+          <Section title="工作经历" titleStyle={sectionTitleBase} style={mainSectionStyle}>
+            <EntryList kind="work" items={work} styles={entryStyles} />
           </Section>
         ) : null}
 
         {education.length > 0 ? (
-          <Section title="教育经历" variant="main">
-            {education.map((item, index) => {
-              const institution = readString(item, "institution");
-              const area = readString(item, "area");
-              const studyType = readString(item, "studyType");
-              const period = dateRange(
-                readString(item, "startDate"),
-                readString(item, "endDate"),
-              );
-              const subtitle = [studyType, area].filter(Boolean).join(" · ");
-              return (
-                <div className="resume-entry" key={index} style={entryStyle}>
-                  <div style={entryHeaderStyle}>
-                    <div>
-                      <span style={entryTitleStyle}>
-                        {institution || studyType || "教育经历"}
-                      </span>
-                      {institution && subtitle ? (
-                        <span style={entrySubtitleStyle}>{subtitle}</span>
-                      ) : null}
-                    </div>
-                    {period ? <span style={periodStyle}>{period}</span> : null}
-                  </div>
-                </div>
-              );
-            })}
+          <Section title="教育经历" titleStyle={sectionTitleBase} style={mainSectionStyle}>
+            <EntryList kind="education" items={education} styles={entryStyles} />
           </Section>
         ) : null}
 
         {projects.length > 0 ? (
-          <Section title="项目经历" variant="main">
-            {projects.map((item, index) => {
-              const projectName = readString(item, "name");
-              const description = readString(item, "description");
-              return (
-                <div className="resume-entry" key={index} style={entryStyle}>
-                  <span style={entryTitleStyle}>{projectName || "项目经历"}</span>
-                  {description ? (
-                    <p style={paragraphStyle}>{description}</p>
-                  ) : null}
-                  <Bullets items={readList(item, "highlights")} />
-                </div>
-              );
-            })}
+          <Section title="项目经历" titleStyle={sectionTitleBase} style={mainSectionStyle}>
+            <EntryList kind="projects" items={projects} styles={entryStyles} />
           </Section>
         ) : null}
       </main>

@@ -15,15 +15,21 @@ export const templates: Record<string, ResumeTemplate> = {
 
 export const DEFAULT_TEMPLATE_ID = "ats-single";
 
+/** Own-property check so ids like "constructor"/"toString" never resolve. */
+function hasTemplate(id: string): boolean {
+  return Object.prototype.hasOwnProperty.call(templates, id);
+}
+
 /**
- * Render a resume with the requested template. Unknown or missing ids fall back
- * to the ATS-safe single column so a stored id can never blank the page.
+ * Render a resume with the requested template. Unknown, missing or
+ * prototype-inherited ids fall back to the ATS-safe single column so a stored
+ * id can never blank the page.
  */
 export function renderTemplate(
   id: string | null | undefined,
   data: ResumeData,
 ) {
-  const Template =
-    (id && templates[id]) || templates[DEFAULT_TEMPLATE_ID];
+  const key = typeof id === "string" && hasTemplate(id) ? id : DEFAULT_TEMPLATE_ID;
+  const Template = templates[key];
   return <Template data={data} />;
 }
