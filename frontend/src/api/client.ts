@@ -59,4 +59,74 @@ api.interceptors.response.use(
   },
 );
 
+/** The four export formats exposed by the backend. */
+export type ResumeExportFormat = "pdf" | "docx" | "md" | "json";
+
+/**
+ * Pull a filename out of a `Content-Disposition` header, falling back when it
+ * is missing or unparseable. Exported for unit testing.
+ */
+export function filenameFromDisposition(
+  disposition: string | undefined,
+  fallback: string,
+): string {
+  if (!disposition) {
+    return fallback;
+  }
+  const match = /filename\*?=(?:UTF-8''|")?([^";]+)"?/i.exec(disposition);
+  if (!match) {
+    return fallback;
+  }
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
+
+/** Save a blob via a temporary object URL (no-op outside a browser). */
+function triggerBlobDownload(blob: Blob, filename: string): void {
+  if (
+    typeof document === "undefined" ||
+    typeof URL === "undefined" ||
+    typeof URL.createObjectURL !== "function"
+  ) {
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.rel = "noopener";
+  anchor.style.display = "none";
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Download one of the caller's resumes as a file.
+ *
+ * A plain navigation (`<a href>` / `window.open`) cannot attach the
+ * `Authorization: Bearer` header, so the request MUST go through the
+ * authenticated axios client with `responseType: "blob"`; the resulting blob is
+ * then saved via a temporary object URL. Returns the filename that was used.
+ */
+export async function downloadResume(
+  id: number,
+  fmt: ResumeExportFormat,
+): Promise<string> {
+  const response = await api.get(`/export/resume/${id}.${fmt}`, {
+    responseType: "blob",
+  });
+  const fallback = `resume-${id}.${fmt}`;
+  const filename = filenameFromDisposition(
+    response.headers?.["content-disposition"],
+    fallback,
+  );
+  triggerBlobDownload(response.data as Blob, filename);
+  return filename;
+}
+
 export default api;

@@ -1,6 +1,7 @@
 fastapi
 uvicorn[standard]
 pydantic-settings
+email-validator
 sqlmodel
 alembic
 PyJWT

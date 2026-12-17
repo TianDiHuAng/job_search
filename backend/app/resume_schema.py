@@ -39,7 +39,13 @@ def default_resume_data() -> dict[str, Any]:
 
 
 class Basics(BaseModel):
-    """The ``basics`` block of a JSON Resume document."""
+    """The ``basics`` block of a JSON Resume document.
+
+    ``extra="allow"`` keeps unknown ``basics`` keys (e.g. ``url``, ``profiles``,
+    custom fields from an import) instead of silently dropping them.
+    """
+
+    model_config = ConfigDict(extra="allow")
 
     name: str = ""
     headline: str = ""

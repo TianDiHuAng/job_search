@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
-import api from "../api/client";
+import api, { downloadResume, type ResumeExportFormat } from "../api/client";
 import ResumeForm from "../editor/ResumeForm";
 import {
   useDebouncedAutosave,
@@ -34,6 +34,14 @@ const TEMPLATE_OPTIONS = [
   { id: "ats-single", label: "ATS 单栏" },
   { id: "modern-two", label: "现代双栏" },
 ] as const;
+
+/** Export formats offered in the header, backed by the authenticated API. */
+const EXPORT_OPTIONS: { format: ResumeExportFormat; label: string }[] = [
+  { format: "pdf", label: "导出 PDF" },
+  { format: "docx", label: "导出 DOCX" },
+  { format: "md", label: "导出 Markdown" },
+  { format: "json", label: "导出 JSON" },
+];
 
 /** A4 at ~96dpi: the templates are authored at fixed 210mm width. */
 const PREVIEW_PAGE_WIDTH = 794;
@@ -94,6 +102,8 @@ export default function ResumeEditor() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [switchingTemplate, setSwitchingTemplate] = useState(false);
   const [templateError, setTemplateError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState<ResumeExportFormat | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   // Latest `updated_at` observed for this document. Kept in a ref so a template
   // switch can send the same optimistic token the autosave hook is using.
@@ -188,6 +198,23 @@ export default function ResumeEditor() {
     }
   }
 
+  /**
+   * Download the resume in one of the four formats. The request goes through
+   * the authenticated axios client (a plain link cannot send the Bearer token),
+   * which triggers a browser download of the returned blob.
+   */
+  async function handleExport(format: ResumeExportFormat): Promise<void> {
+    setExportError(null);
+    setExporting(format);
+    try {
+      await downloadResume(resumeId, format);
+    } catch {
+      setExportError("导出失败，请重试。");
+    } finally {
+      setExporting(null);
+    }
+  }
+
   if (loadError) {
     return <CenteredNotice title="无法打开简历" message={loadError} />;
   }
@@ -212,11 +239,38 @@ export default function ResumeEditor() {
               {resume.name}
             </span>
           </div>
-          <span className={`text-sm ${statusClassName(status)}`} role="status">
-            {STATUS_LABEL[status]}
-          </span>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <div
+              className="flex flex-wrap items-center gap-1.5"
+              role="group"
+              aria-label="导出简历"
+            >
+              {EXPORT_OPTIONS.map((option) => (
+                <button
+                  key={option.format}
+                  type="button"
+                  onClick={() => void handleExport(option.format)}
+                  disabled={exporting !== null || status === "conflict"}
+                  className="rounded-md border border-slate-300 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  {exporting === option.format ? "导出中…" : option.label}
+                </button>
+              ))}
+            </div>
+            <span className={`text-sm ${statusClassName(status)}`} role="status">
+              {STATUS_LABEL[status]}
+            </span>
+          </div>
         </div>
       </header>
+
+      {exportError ? (
+        <div className="mx-auto max-w-6xl px-6 pt-4">
+          <p role="alert" className="text-sm text-amber-700">
+            {exportError}
+          </p>
+        </div>
+      ) : null}
 
       <main className="mx-auto grid max-w-6xl gap-6 px-6 py-8 lg:grid-cols-3">
         <div className="lg:col-span-2">

@@ -62,6 +62,12 @@ export default function ResumeList() {
           <span className="text-lg font-semibold text-slate-900">JobPilot</span>
           <div className="flex items-center gap-4 text-sm text-slate-600">
             <span>{user?.email}</span>
+            <Link
+              to="/settings"
+              className="rounded-md border border-slate-300 px-3 py-1.5 text-slate-700 hover:bg-slate-50"
+            >
+              LLM 设置
+            </Link>
             <button
               type="button"
               onClick={logout}

@@ -5,7 +5,8 @@ FROM python:3.11-slim
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
 WORKDIR /app
 
@@ -14,11 +15,18 @@ WORKDIR /app
 COPY backend/requirements.txt /app/requirements.txt
 RUN pip install --upgrade pip && pip install -r /app/requirements.txt
 
-# `libatomic1` is required by the Node driver that ships inside the Playwright
-# wheel; without it `playwright install` fails on python:3.11-slim with
-# "libatomic.so.1: cannot open shared object file".
+# System packages:
+#  * libatomic1  - required by the Node driver inside the Playwright wheel;
+#                  without it `playwright install` fails on python:3.11-slim with
+#                  "libatomic.so.1: cannot open shared object file".
+#  * fonts-noto-cjk / fonts-noto-color-emoji - real CJK + emoji glyphs so the
+#                  PDF export renders text instead of "tofu" boxes.
+#  * poppler-utils - provides `pdftotext`, used by scripts/smoke.sh to assert
+#                    that Chinese text really ends up in the rendered PDF.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libatomic1 ca-certificates \
+    && apt-get install -y --no-install-recommends \
+        libatomic1 ca-certificates \
+        fonts-noto-cjk fonts-noto-color-emoji poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 
 # Playwright's Chromium plus the OS libraries it needs for PDF rendering.
@@ -29,8 +37,15 @@ RUN python -m playwright install --with-deps chromium
 # Application code.
 COPY backend/ /app/
 
-# Runtime data directory (the compose file bind-mounts ./data here).
-RUN mkdir -p /app/data
+# Runtime data directory (the compose file bind-mounts ./data here). Run as an
+# unprivileged user: the API handles secrets and a SQLite DB, so it has no need
+# for root. /ms-playwright (browsers) must stay readable by that user.
+RUN mkdir -p /app/data \
+    && groupadd --gid 10001 app \
+    && useradd --uid 10001 --gid app --create-home app \
+    && chown -R app:app /app /ms-playwright
+
+USER app
 
 EXPOSE 8000
 

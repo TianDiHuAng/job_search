@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlalchemy import update
 from sqlmodel import Session, select
 
@@ -123,14 +123,35 @@ def _bump_updated_at(previous: datetime) -> datetime:
     return now
 
 
+def _validation_detail(exc: ValidationError) -> list[dict[str, Any]]:
+    """Turn a pydantic error into a small JSON-safe ``detail`` list."""
+    return [
+        {
+            "loc": list(error.get("loc", ())),
+            "msg": error.get("msg", ""),
+            "type": error.get("type", ""),
+        }
+        for error in exc.errors()
+    ]
+
+
 def _normalize_data(raw: dict[str, Any] | None) -> dict[str, Any]:
     """Validate against the JSON Resume baseline, filling omitted keys.
 
-    Unknown JSON Resume sections are preserved (``extra="allow"``).
+    Unknown JSON Resume sections are preserved (``extra="allow"``). A malformed
+    payload (e.g. ``{"basics": "oops"}``) is reported as **422** rather than
+    escaping as a 500 from a pydantic ``ValidationError`` raised inside the
+    handler.
     """
     if raw is None:
         return default_resume_data()
-    return ResumeData.model_validate(raw).model_dump()
+    try:
+        return ResumeData.model_validate(raw).model_dump()
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=_validation_detail(exc),
+        ) from None
 
 
 def _get_owned_or_404(session: Session, resume_id: int, user: User) -> Resume:

@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../api/client", () => ({
   default: { get: mocks.get, patch: mocks.patch },
+  downloadResume: vi.fn(),
 }));
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =

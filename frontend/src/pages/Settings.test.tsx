@@ -1,0 +1,149 @@
+/**
+ * Settings page wiring: load the masked LLM config, save without clobbering the
+ * stored key, and surface the connectivity probe result.
+ */
+
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import Settings from "./Settings";
+
+const mocks = vi.hoisted(() => ({
+  get: vi.fn(),
+  put: vi.fn(),
+  post: vi.fn(),
+}));
+
+vi.mock("../api/client", () => ({
+  default: { get: mocks.get, put: mocks.put, post: mocks.post },
+}));
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =
+  true;
+
+const LOADED = {
+  base_url: "https://api.deepseek.com",
+  model: "deepseek-chat",
+  api_key_masked: "sk-***abcd",
+  has_key: true,
+};
+
+let container: HTMLDivElement;
+let root: Root;
+
+function setNativeValue(input: HTMLInputElement, value: string): void {
+  const setter = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value",
+  )?.set;
+  setter?.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function field(placeholder: string): HTMLInputElement {
+  const input = container.querySelector<HTMLInputElement>(
+    `input[placeholder="${placeholder}"]`,
+  );
+  if (!input) {
+    throw new Error(`找不到输入框：${placeholder}`);
+  }
+  return input;
+}
+
+function buttonByText(text: string): HTMLButtonElement {
+  const button = Array.from(container.querySelectorAll("button")).find(
+    (element) => element.textContent === text,
+  );
+  if (!button) {
+    throw new Error(`找不到按钮：${text}`);
+  }
+  return button;
+}
+
+async function renderSettings(): Promise<void> {
+  await act(async () => {
+    root.render(
+      <MemoryRouter
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
+        <Settings />
+      </MemoryRouter>,
+    );
+    await Promise.resolve();
+  });
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+beforeEach(() => {
+  mocks.get.mockReset();
+  mocks.put.mockReset();
+  mocks.post.mockReset();
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => {
+    root.unmount();
+  });
+  container.remove();
+});
+
+test("loads masked config and saves while keeping the stored key", async () => {
+  mocks.get.mockResolvedValue({ data: LOADED });
+  mocks.put.mockResolvedValue({ data: LOADED });
+
+  await renderSettings();
+
+  expect(mocks.get).toHaveBeenCalledWith("/settings/llm");
+  expect(field("deepseek-chat").value).toBe("deepseek-chat");
+  expect(field("https://api.deepseek.com").value).toBe(
+    "https://api.deepseek.com",
+  );
+  expect(container.textContent).toContain("sk-***abcd");
+
+  act(() => {
+    setNativeValue(field("deepseek-chat"), "deepseek-reasoner");
+  });
+  await act(async () => {
+    buttonByText("保存").click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  expect(mocks.put).toHaveBeenCalledTimes(1);
+  const [url, body] = mocks.put.mock.calls[0] as [
+    string,
+    { base_url: string; model: string; api_key?: string },
+  ];
+  expect(url).toBe("/settings/llm");
+  expect(body.base_url).toBe("https://api.deepseek.com");
+  expect(body.model).toBe("deepseek-reasoner");
+  // A blank key field must omit api_key so the server keeps the stored secret.
+  expect(body.api_key).toBeUndefined();
+  expect(container.textContent).toContain("已保存");
+});
+
+test("测试连接 posts the current config and shows the result message", async () => {
+  mocks.get.mockResolvedValue({ data: LOADED });
+  mocks.post.mockResolvedValue({ data: { ok: true, message: "连接成功" } });
+
+  await renderSettings();
+  await act(async () => {
+    buttonByText("测试连接").click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  expect(mocks.post).toHaveBeenCalledWith("/settings/llm/check", {
+    base_url: "https://api.deepseek.com",
+    model: "deepseek-chat",
+  });
+  expect(container.textContent).toContain("连接成功");
+});

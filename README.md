@@ -39,8 +39,14 @@ docker compose logs -f api
 | `web`    | `Dockerfile.web` (nginx) | `8080` | Serves the built SPA and reverse-proxies `/api` → `api:8000` |
 | `api`    | `Dockerfile.api` (uvicorn) | `8000` | FastAPI app with headless Chromium for PDF export |
 
-Runtime data (the SQLite database) is persisted to `./data` on the host via the
+Runtime data (the SQLite database and, when `SERVER_SECRET` is unset, the
+auto-generated `.server_secret`) is persisted to `./data` on the host via the
 `./data:/app/data` bind mount, so rebuilding the containers never loses data.
+
+The `api` container runs as a non-root user (`uid 10001`) and `web` as the
+unprivileged nginx user. On a Linux host, make the bind-mounted data directory
+writable by that uid once (`sudo chown -R 10001:10001 data`) so SQLite can
+create its database.
 
 The `api` container reports healthy once `GET /api/health` returns `ok`; `web`
 starts only after that.
@@ -61,8 +67,11 @@ Using it requires adding a Postgres driver to `backend/requirements.txt`
 ## Smoke test
 
 `scripts/smoke.sh` drives the running stack end-to-end: it registers a fresh
-user, creates a resume, checks `/api/health`, and downloads the JSON, DOCX and
-PDF exports, asserting each response `Content-Type`. It needs only `bash`,
+user, creates a resume (with a known Chinese name, `朱文宇`), checks
+`/api/health`, and downloads the JSON, DOCX, Markdown and PDF exports, asserting
+each response `Content-Type`. The PDF is additionally text-extracted (via
+`pdftotext` in the api container or a `pypdf` fallback) to assert the Chinese
+name is really present — catching missing CJK fonts. It needs only `bash`,
 `curl` and `sed` (no `jq`).
 
 ```bash

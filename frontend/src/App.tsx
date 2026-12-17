@@ -6,6 +6,7 @@ import PrintResume from "./pages/PrintResume";
 import Register from "./pages/Register";
 import ResumeEditor from "./pages/ResumeEditor";
 import ResumeList from "./pages/ResumeList";
+import Settings from "./pages/Settings";
 
 function ProtectedRoute() {
   const { user, loading } = useAuth();
@@ -32,6 +33,7 @@ export default function App() {
       <Route element={<ProtectedRoute />}>
         <Route path="/" element={<ResumeList />} />
         <Route path="/resumes/:id" element={<ResumeEditor />} />
+        <Route path="/settings" element={<Settings />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

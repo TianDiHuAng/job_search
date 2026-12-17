@@ -2,15 +2,23 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 class RegisterIn(BaseModel):
     """Payload for ``POST /api/auth/register``."""
 
-    email: str = Field(min_length=3, max_length=320)
+    email: EmailStr = Field(max_length=320)
     # bcrypt caps usable input at 72 bytes; reject longer values up front.
     password: str = Field(min_length=1, max_length=72)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _normalize_email(cls, value: object) -> object:
+        """Trim surrounding whitespace and lower-case before validation."""
+        if isinstance(value, str):
+            return value.strip().lower()
+        return value
 
     @field_validator("password")
     @classmethod
@@ -25,8 +33,16 @@ class RegisterIn(BaseModel):
 class LoginIn(BaseModel):
     """Payload for ``POST /api/auth/login``."""
 
-    email: str
+    email: EmailStr
     password: str
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _normalize_email(cls, value: object) -> object:
+        """Trim surrounding whitespace and lower-case before validation."""
+        if isinstance(value, str):
+            return value.strip().lower()
+        return value
 
 
 class TokenOut(BaseModel):

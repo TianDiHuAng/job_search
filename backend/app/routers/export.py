@@ -76,7 +76,11 @@ def export_resume_pdf(
     token = create_print_token(resume_id)
     url = f"{settings.web_base_url}/print/resume/{resume_id}?token={token}"
     pdf_bytes = render_pdf(url)
-    return Response(content=pdf_bytes, media_type="application/pdf")
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @router.get("/export/resume/{resume_id}.docx")
@@ -128,10 +132,14 @@ def export_resume_json(
 @router.get("/print/resume/{resume_id}", response_model=PrintResumeOut)
 def get_print_resume(
     resume_id: int,
+    response: Response,
     token: str = Query(...),
     session: Session = Depends(get_session),
 ) -> PrintResumeOut:
     """Return a resume's render data for the public print page (token-only auth)."""
+    # The payload is private document data loaded for a one-shot render; never
+    # let a browser or intermediary cache it.
+    response.headers["Cache-Control"] = "no-store"
     try:
         token_resume_id = verify_print_token(token)
     except PrintTokenError:

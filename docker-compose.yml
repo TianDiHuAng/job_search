@@ -18,7 +18,7 @@ services:
       # alias is used because headless Chromium treats a single-label host
       # ("web") as the local machine and refuses the connection. This
       # deliberately overrides WEB_BASE_URL from .env.
-      WEB_BASE_URL: http://web.internal
+      WEB_BASE_URL: http://web.internal:8080
     volumes:
       # SQLite database and any runtime files persist on the host.
       - ./data:/app/data
@@ -54,7 +54,8 @@ services:
       api:
         condition: service_healthy
     ports:
-      - "${WEB_HOST_PORT:-8080}:80"
+      # Unprivileged nginx listens on 8080 inside the container.
+      - "${WEB_HOST_PORT:-8080}:8080"
     restart: unless-stopped
 
   # Optional Postgres. Not started by default. Note: the backend currently
@@ -72,7 +73,9 @@ services:
     volumes:
       - ./data/postgres:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      # Bind to loopback only: Postgres should not be reachable from the LAN by
+      # default. Drop this mapping entirely if you only need service-to-service.
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-jobpilot}"]
       interval: 10s
