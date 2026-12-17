@@ -1,7 +1,9 @@
 # runtime data
 data/
+backend/data/
 *.db
 *.sqlite3
+*.log
 
 # python
 .venv/

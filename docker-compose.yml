@@ -1,0 +1,81 @@
+# JobPilot (P1) — web + api, with an optional Postgres service behind a profile.
+#
+#   docker compose up -d --build          # web (8080) + api (8000), SQLite in ./data
+#   docker compose --profile postgres up  # additionally start Postgres 16 (see README)
+#
+# Environment comes from .env (gitignored); copy .env.example -> .env first.
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    image: jobpilot-api:local
+    env_file:
+      - .env
+    environment:
+      # Render the public print page over the compose network, so the pdf
+      # exporter reaches the web container rather than localhost. A dotted
+      # alias is used because headless Chromium treats a single-label host
+      # ("web") as the local machine and refuses the connection. This
+      # deliberately overrides WEB_BASE_URL from .env.
+      WEB_BASE_URL: http://web.internal
+    volumes:
+      # SQLite database and any runtime files persist on the host.
+      - ./data:/app/data
+    ports:
+      # Host port is configurable so the stack can coexist with other local
+      # services; the container always listens on 8000.
+      - "${API_HOST_PORT:-8000}:8000"
+    healthcheck:
+      # python is always present in the slim image; no curl needed.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health').status == 200 else 1)"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    image: jobpilot-web:local
+    networks:
+      default:
+        aliases:
+          # Dotted alias so Chromium (used by the api PDF export) resolves it
+          # via docker's embedded DNS instead of treating it as localhost.
+          - web.internal
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_HOST_PORT:-8080}:80"
+    restart: unless-stopped
+
+  # Optional Postgres. Not started by default. Note: the backend currently
+  # speaks SQLite out of the box; to use this service you must also add a
+  # Postgres driver (psycopg[binary]) to backend/requirements.txt and point
+  # DATABASE_URL at it, e.g.
+  #   DATABASE_URL=postgresql+psycopg://jobpilot:jobpilot@db:5432/jobpilot
+  db:
+    image: postgres:16-alpine
+    profiles: ["postgres"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-jobpilot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-jobpilot}
+      POSTGRES_DB: ${POSTGRES_DB:-jobpilot}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-jobpilot}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
