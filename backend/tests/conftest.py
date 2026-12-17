@@ -15,7 +15,7 @@ import os
 # Hard assignments (not setdefault): a developer-exported DATABASE_URL must never
 # be able to point the test suite at the real ``./data`` database.
 os.environ["DATABASE_URL"] = "sqlite://"
-os.environ["SERVER_SECRET"] = "test-secret-not-for-production"
+os.environ["SERVER_SECRET"] = "test-secret-not-for-production-use-only-in-tests-0123456789"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

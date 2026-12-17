@@ -62,7 +62,7 @@ def test_token_signed_with_wrong_secret_401(client):
     client.post("/api/auth/register", json={"email": "w@x.com", "password": "pass123"})
     forged = jwt.encode(
         {"sub": "1", "exp": datetime.now(timezone.utc) + timedelta(days=1)},
-        "not-the-server-secret",
+        "wrong-secret-for-tests-only-0123456789abcdef",
         algorithm="HS256",
     )
     assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {forged}"}).status_code == 401
