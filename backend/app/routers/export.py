@@ -16,6 +16,7 @@ loop.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -25,6 +26,8 @@ from sqlmodel import Session
 from app.config import get_settings
 from app.db import get_session
 from app.deps import get_current_user
+from app.export.docx_export import build_docx
+from app.export.markdown_export import to_markdown
 from app.export.pdf_export import render_pdf
 from app.models import Resume, User
 from app.security_print import PrintTokenError, create_print_token, verify_print_token
@@ -32,6 +35,24 @@ from app.security_print import PrintTokenError, create_print_token, verify_print
 router = APIRouter(prefix="/api", tags=["export"])
 
 _NOT_FOUND = "Resume not found"
+_DOCX_MEDIA_TYPE = (
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+)
+
+
+def _get_owned_resume(session: Session, resume_id: int, user: User) -> Resume:
+    """Load ``resume_id`` for ``user`` or raise the shared 404 (no ownership leak)."""
+    resume = session.get(Resume, resume_id)
+    if resume is None or resume.user_id != user.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=_NOT_FOUND
+        )
+    return resume
+
+
+def _attachment(filename: str) -> dict[str, str]:
+    """A Content-Disposition header that forces a file download."""
+    return {"Content-Disposition": f'attachment; filename="{filename}"'}
 
 
 class PrintResumeOut(BaseModel):
@@ -49,17 +70,59 @@ def export_resume_pdf(
     session: Session = Depends(get_session),
 ) -> Response:
     """Render one of the caller's resumes to PDF (404 for unowned ids)."""
-    resume = session.get(Resume, resume_id)
-    if resume is None or resume.user_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail=_NOT_FOUND
-        )
+    _get_owned_resume(session, resume_id, current_user)
 
     settings = get_settings()
     token = create_print_token(resume_id)
     url = f"{settings.web_base_url}/print/resume/{resume_id}?token={token}"
     pdf_bytes = render_pdf(url)
     return Response(content=pdf_bytes, media_type="application/pdf")
+
+
+@router.get("/export/resume/{resume_id}.docx")
+def export_resume_docx(
+    resume_id: int,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> Response:
+    """Download one of the caller's resumes as a plain, editable DOCX."""
+    resume = _get_owned_resume(session, resume_id, current_user)
+    return Response(
+        content=build_docx(resume.data or {}),
+        media_type=_DOCX_MEDIA_TYPE,
+        headers=_attachment(f"resume-{resume_id}.docx"),
+    )
+
+
+@router.get("/export/resume/{resume_id}.md")
+def export_resume_markdown(
+    resume_id: int,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> Response:
+    """Download one of the caller's resumes as Markdown."""
+    resume = _get_owned_resume(session, resume_id, current_user)
+    return Response(
+        content=to_markdown(resume.data or {}),
+        media_type="text/markdown",
+        headers=_attachment(f"resume-{resume_id}.md"),
+    )
+
+
+@router.get("/export/resume/{resume_id}.json")
+def export_resume_json(
+    resume_id: int,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> Response:
+    """Download a resume's JSON Resume ``data`` verbatim."""
+    resume = _get_owned_resume(session, resume_id, current_user)
+    payload = json.dumps(resume.data or {}, ensure_ascii=False)
+    return Response(
+        content=payload,
+        media_type="application/json",
+        headers=_attachment(f"resume-{resume_id}.json"),
+    )
 
 
 @router.get("/print/resume/{resume_id}", response_model=PrintResumeOut)
