@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+pydantic-settings
+sqlmodel
+alembic
+PyJWT
+bcrypt
+cryptography
+httpx
+python-docx
+playwright
+pytest
+pytest-asyncio
