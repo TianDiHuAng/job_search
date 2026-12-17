@@ -3,11 +3,16 @@
 Every read/write filters on ``Resume.user_id == current_user.id``. A resume id
 that belongs to another user is reported as **404** (never 403 or 200) so the
 API does not leak the existence of other users' resources.
+
+``PATCH`` also supports optimistic concurrency: the client may echo the
+``updated_at`` it last saw as ``base_updated_at``; a mismatch is reported as
+**409** and the document is left untouched, so an editor that was open on a
+stale copy can never clobber a newer version.
 """
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
@@ -59,8 +64,9 @@ class ResumeCreate(BaseModel):
 class ResumeUpdate(BaseModel):
     """Payload for ``PATCH /api/resumes/{id}``; only provided fields change.
 
-    ``extra="allow"`` keeps forward compatibility (e.g. Task 7's
-    ``base_updated_at`` concurrency token) without rejecting the request.
+    ``base_updated_at`` is the optional optimistic-concurrency token: the
+    ``updated_at`` value the caller last observed. ``extra="allow"`` keeps
+    forward compatibility for other future fields.
     """
 
     model_config = ConfigDict(extra="allow")
@@ -69,10 +75,50 @@ class ResumeUpdate(BaseModel):
     data: dict[str, Any] | None = None
     template_id: str | None = None
     theme: dict[str, Any] | None = None
+    base_updated_at: str | None = None
 
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _as_utc(value: datetime) -> datetime:
+    """Normalize a timestamp to aware UTC.
+
+    SQLite stores naive UTC text, and depending on the driver/version a value
+    read back may still be naive; a token sent by a client may carry ``Z`` or a
+    numeric offset. Comparing aware against naive raises, so normalize first.
+    """
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _parse_timestamp(raw: str) -> datetime | None:
+    """Parse an ISO-8601 timestamp token, returning ``None`` when unusable."""
+    text = raw.strip()
+    if not text:
+        return None
+    if text.endswith(("Z", "z")):
+        text = f"{text[:-1]}+00:00"
+    try:
+        return _as_utc(datetime.fromisoformat(text))
+    except ValueError:
+        return None
+
+
+def _bump_updated_at(previous: datetime) -> datetime:
+    """Return the next ``updated_at``, strictly newer than ``previous``.
+
+    Wall clocks are coarse (Windows ticks around a millisecond), so two edits
+    in quick succession can otherwise share a timestamp: a stale token would
+    then look fresh and overwrite the newer edit. Advancing by at least one
+    microsecond keeps the token monotonic.
+    """
+    now = _now()
+    if _as_utc(now) <= _as_utc(previous):
+        return _as_utc(previous) + timedelta(microseconds=1)
+    return now
 
 
 def _normalize_data(raw: dict[str, Any] | None) -> dict[str, Any]:
@@ -168,8 +214,24 @@ def update_resume(
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ) -> ResumeOut:
-    """Update ``name``/``data``/``template_id``/``theme`` and bump ``updated_at``."""
+    """Update ``name``/``data``/``template_id``/``theme`` and bump ``updated_at``.
+
+    When ``base_updated_at`` is supplied it must match the stored ``updated_at``
+    exactly (after normalizing to UTC); otherwise the request is refused with
+    **409** and nothing is written.
+    """
     resume = _get_owned_or_404(session, resume_id, current_user)
+
+    if payload.base_updated_at is not None:
+        base = _parse_timestamp(payload.base_updated_at)
+        if base is None or base != _as_utc(resume.updated_at):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "Resume was modified since it was loaded; "
+                    "reload it before saving again"
+                ),
+            )
 
     if payload.name is not None:
         resume.name = payload.name
@@ -179,7 +241,7 @@ def update_resume(
         resume.template_id = payload.template_id
     if payload.theme is not None:
         resume.theme = payload.theme
-    resume.updated_at = _now()
+    resume.updated_at = _bump_updated_at(resume.updated_at)
 
     session.add(resume)
     session.commit()

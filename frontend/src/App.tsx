@@ -3,6 +3,7 @@ import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { useAuth } from "./auth/AuthContext";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
+import ResumeEditor from "./pages/ResumeEditor";
 import ResumeList from "./pages/ResumeList";
 
 function ProtectedRoute() {
@@ -28,6 +29,7 @@ export default function App() {
       <Route path="/register" element={<Register />} />
       <Route element={<ProtectedRoute />}>
         <Route path="/" element={<ResumeList />} />
+        <Route path="/resumes/:id" element={<ResumeEditor />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

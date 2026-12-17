@@ -31,3 +31,12 @@ export interface Resume {
   created_at: string;
   updated_at: string;
 }
+
+/** Shape returned by `GET /api/resumes` (list view, no document body). */
+export interface ResumeListItem {
+  id: number;
+  name: string;
+  template_id: string;
+  is_default: boolean;
+  updated_at: string;
+}

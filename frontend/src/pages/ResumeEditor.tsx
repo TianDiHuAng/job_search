@@ -1,0 +1,193 @@
+import { useCallback, useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+
+import api from "../api/client";
+import ResumeForm from "../editor/ResumeForm";
+import {
+  useDebouncedAutosave,
+  type AutosaveStatus,
+} from "../editor/useDebouncedAutosave";
+import type { Resume, ResumeData } from "../types/resume";
+
+const STATUS_LABEL: Record<AutosaveStatus, string> = {
+  idle: "已同步",
+  pending: "编辑中…",
+  saving: "保存中…",
+  saved: "已保存",
+  error: "保存失败，编辑后将重试",
+  conflict: "内容已更新，请刷新",
+};
+
+function statusClassName(status: AutosaveStatus): string {
+  if (status === "conflict" || status === "error") {
+    return "text-amber-700";
+  }
+  if (status === "saved") {
+    return "text-emerald-600";
+  }
+  return "text-slate-500";
+}
+
+function CenteredNotice({ title, message }: { title: string; message: string }) {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-slate-100 px-4">
+      <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-8 text-center">
+        <h1 className="text-base font-semibold text-slate-900">{title}</h1>
+        <p className="mt-2 text-sm text-slate-500">{message}</p>
+        <Link
+          to="/"
+          className="mt-5 inline-block rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+        >
+          返回简历列表
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+export default function ResumeEditor() {
+  const { id } = useParams<{ id: string }>();
+  const resumeId = Number(id);
+  const validId = Number.isInteger(resumeId) && resumeId > 0;
+
+  const [resume, setResume] = useState<Resume | null>(null);
+  const [data, setData] = useState<ResumeData | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  // Full-replace contract: every autosave PUTs the complete `data` object back,
+  // guarded by the `updated_at` the document was loaded from.
+  const persist = useCallback(
+    async (next: ResumeData, baseUpdatedAt: string): Promise<string> => {
+      const { data: saved } = await api.patch<Resume>(`/resumes/${resumeId}`, {
+        data: next,
+        base_updated_at: baseUpdatedAt,
+      });
+      return saved.updated_at;
+    },
+    [resumeId],
+  );
+
+  const { status, enqueue, reset } = useDebouncedAutosave(persist);
+
+  useEffect(() => {
+    if (!validId) {
+      setLoadError("简历编号无效，请从简历列表进入。");
+      return;
+    }
+    let cancelled = false;
+    setResume(null);
+    setData(null);
+    setLoadError(null);
+    api
+      .get<Resume>(`/resumes/${resumeId}`)
+      .then(({ data: loaded }) => {
+        if (cancelled) {
+          return;
+        }
+        setResume(loaded);
+        setData(loaded.data);
+        reset(loaded.updated_at);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLoadError("简历加载失败，请返回列表后重试。");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [resumeId, validId, reset]);
+
+  function handleChange(next: ResumeData): void {
+    setData(next);
+    enqueue(next);
+  }
+
+  if (loadError) {
+    return <CenteredNotice title="无法打开简历" message={loadError} />;
+  }
+
+  if (!resume || !data) {
+    return <CenteredNotice title="加载中…" message="正在获取简历内容。" />;
+  }
+
+  const previewName = data.basics?.name || "你的姓名";
+  const previewHeadline = data.basics?.headline || "一句话标题";
+
+  return (
+    <div className="min-h-screen bg-slate-100">
+      <header className="border-b border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-6 py-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <Link
+              to="/"
+              className="shrink-0 text-sm text-slate-500 hover:text-slate-900"
+            >
+              ← 返回列表
+            </Link>
+            <span className="text-slate-300">|</span>
+            <span className="truncate text-lg font-semibold text-slate-900">
+              {resume.name}
+            </span>
+          </div>
+          <span className={`text-sm ${statusClassName(status)}`} role="status">
+            {STATUS_LABEL[status]}
+          </span>
+        </div>
+      </header>
+
+      <main className="mx-auto grid max-w-6xl gap-6 px-6 py-8 lg:grid-cols-3">
+        <div className="lg:col-span-2">
+          {status === "conflict" ? (
+            <div
+              role="alert"
+              className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="font-medium">内容已更新，请刷新</p>
+                  <p className="mt-1 text-xs leading-relaxed text-amber-800">
+                    这份简历在其它标签页或设备上被修改过。为避免覆盖对方的修改，自动保存已暂停；
+                    请刷新页面获取最新内容后再继续编辑。
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="shrink-0 rounded-md border border-amber-400 bg-white px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-100"
+                >
+                  刷新页面
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          <ResumeForm
+            data={data}
+            onChange={handleChange}
+            readOnly={status === "conflict"}
+          />
+        </div>
+
+        <aside className="lg:col-span-1">
+          <div className="lg:sticky lg:top-6 rounded-xl border border-slate-200 bg-white p-5">
+            <h2 className="text-sm font-semibold text-slate-900">预览</h2>
+            <p className="mt-1 text-xs text-slate-500">
+              模板渲染将在下一步接入，这里暂时是占位区域。
+            </p>
+            <div className="mt-4 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4">
+              <p className="text-base font-semibold text-slate-800">{previewName}</p>
+              <p className="mt-0.5 text-xs text-slate-500">{previewHeadline}</p>
+              <div className="mt-4 space-y-2" aria-hidden="true">
+                <div className="h-2 w-4/5 rounded bg-slate-200" />
+                <div className="h-2 w-full rounded bg-slate-200" />
+                <div className="h-2 w-3/4 rounded bg-slate-200" />
+                <div className="h-2 w-2/3 rounded bg-slate-200" />
+              </div>
+            </div>
+          </div>
+        </aside>
+      </main>
+    </div>
+  );
+}
