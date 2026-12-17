@@ -10,6 +10,25 @@ from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def _is_placeholder_secret(value: str) -> bool:
+    """Return ``True`` when ``value`` is empty or an obvious template value.
+
+    ``.env.example`` ships ``SERVER_SECRET`` blank, but users also sometimes
+    copy a documented placeholder verbatim. Treating those as "unset" makes the
+    app generate an ephemeral secret and warn, instead of silently signing JWTs
+    and print tokens with a publicly known value.
+    """
+    candidate = value.strip()
+    if not candidate:
+        return True
+    lowered = candidate.lower()
+    if lowered in {"change-me", "changeme", "your-secret-here", "secret"}:
+        return True
+    if lowered.startswith("change-me") or lowered.startswith("changeme"):
+        return True
+    return False
+
+
 class Settings(BaseSettings):
     """Runtime configuration for the JobPilot backend.
 
@@ -33,12 +52,14 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _apply_dev_server_secret(self) -> "Settings":
-        # Development-only fallback: generate an ephemeral secret when unset.
-        # This keeps local boots working while making the misconfiguration loud.
-        if not self.server_secret:
+        # Development-only fallback: generate an ephemeral secret when the value
+        # is missing *or* still a known placeholder, keeping local boots working
+        # while making the misconfiguration loud.
+        if _is_placeholder_secret(self.server_secret):
             warnings.warn(
-                "SERVER_SECRET is not set; generated an ephemeral development "
-                "secret. Set SERVER_SECRET in production.",
+                "SERVER_SECRET is missing or still a placeholder; generated an "
+                "ephemeral development secret. Set SERVER_SECRET to a long "
+                "random value in production.",
                 RuntimeWarning,
                 stacklevel=2,
             )

@@ -2,8 +2,15 @@
 .git
 .gitignore
 .superpowers
+
+# Never bake env files into an image layer. Match root AND nested (e.g.
+# backend/.env, which the README local-dev flow uses); keep the sample only.
 .env
 .env.local
+**/.env
+**/.env.*
+!**/.env.example
+backend/.env
 
 # Python
 **/__pycache__
