@@ -1,17 +1,21 @@
 """Pytest fixtures for JobPilot backend tests.
 
-Tests must never touch the real runtime database under ``./data``. We point
-``DATABASE_URL`` at an in-memory SQLite database *before* any application module
-is imported, and provide an explicit in-memory engine shared by every test via
-``StaticPool`` so the ``session`` and ``client`` fixtures observe the same data.
+Tests must never touch the real runtime database under ``./data``. We hard-set
+``DATABASE_URL`` to an in-memory SQLite database *before* any application module
+is imported, so the real ``sqlite:///./data/app.db`` is never opened (or even its
+directory made).
+
+Each test gets a brand-new in-memory engine (``StaticPool``) with freshly created
+tables, so committed rows from one test can never leak into another. Both the
+``session`` and ``client`` fixtures resolve to the same per-test engine.
 """
 
 import os
 
-# Must be set before importing anything that reads ``app.config.Settings`` so the
-# real ``sqlite:///./data/app.db`` is never opened (or even its directory made).
-os.environ.setdefault("DATABASE_URL", "sqlite://")
-os.environ.setdefault("SERVER_SECRET", "test-secret-not-for-production")
+# Hard assignments (not setdefault): a developer-exported DATABASE_URL must never
+# be able to point the test suite at the real ``./data`` database.
+os.environ["DATABASE_URL"] = "sqlite://"
+os.environ["SERVER_SECRET"] = "test-secret-not-for-production"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -20,34 +24,34 @@ from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import Session  # noqa: E402
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture
 def engine():
-    """One in-memory SQLite engine shared by all tests in the session."""
+    """A fresh in-memory SQLite engine, isolated to a single test function."""
     from app import models  # noqa: F401  (import registers tables on the metadata)
     from app.db import Base
 
-    engine = create_engine(
+    test_engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
-    Base.metadata.create_all(engine)
+    Base.metadata.create_all(test_engine)
     try:
-        yield engine
+        yield test_engine
     finally:
-        engine.dispose()
+        test_engine.dispose()
 
 
 @pytest.fixture(name="session")
 def session_fixture(engine):
-    """A SQLModel ``Session`` bound to the shared in-memory test engine."""
+    """A SQLModel ``Session`` bound to this test's isolated engine."""
     with Session(engine) as session:
         yield session
 
 
 @pytest.fixture(name="client")
 def client_fixture(engine):
-    """A ``TestClient`` whose DB dependency uses the in-memory test engine."""
+    """A ``TestClient`` whose DB dependency uses this test's isolated engine."""
     from app.db import get_session
     from app.main import create_app
 
