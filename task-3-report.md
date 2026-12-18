@@ -25,6 +25,13 @@
 - Full backend after fix: `python -m pytest tests -q` — 106 passed.
 - Review fix commit: `fix: sanitize uploaded resume names cross-platform`.
 
+### Reverse-proxy upload limit
+
+- Added `client_max_body_size 12m` to `frontend/nginx.conf`, leaving multipart framing room above FastAPI's authoritative 10 MiB per-file limit.
+- `docker compose config -q` passed with a temporary local `.env` copied from `.env.example`; the temporary file was removed afterward.
+- nginx syntax validation passed with `nginx -t` in the unprivileged nginx image using a temporary `api` host alias for the Compose upstream.
+- Review fix commit: `fix: allow 12 MiB multipart requests through nginx`.
+
 ## Commit
 
 `feat: expose authenticated resume parse endpoint`
