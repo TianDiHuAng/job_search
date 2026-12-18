@@ -76,6 +76,20 @@ def test_extracts_docx_paragraphs_and_table_cells() -> None:
     assert "English" in text
 
 
+def test_extracts_docx_paragraphs_and_tables_in_source_order() -> None:
+    document = Document()
+    document.add_paragraph("Experience")
+    table = document.add_table(rows=1, cols=1)
+    table.cell(0, 0).text = "Senior engineer at Example Corp"
+    document.add_paragraph("Education")
+    output = BytesIO()
+    document.save(output)
+
+    assert extract_resume_text("resume.docx", output.getvalue()) == (
+        "Experience\nSenior engineer at Example Corp\nEducation"
+    )
+
+
 def test_extracts_pdf_text() -> None:
     assert "Jane Doe" in extract_resume_text("resume.pdf", _pdf_bytes("Jane Doe"))
 

@@ -4,6 +4,8 @@ from io import BytesIO
 from pathlib import PurePath
 
 from docx import Document
+from docx.table import Table
+from docx.text.paragraph import Paragraph
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_EXTRACTED_CHARS = 80_000
@@ -68,8 +70,12 @@ def _extract_text_file(content: bytes) -> str:
 
 def _extract_docx(content: bytes) -> str:
     document = Document(BytesIO(content))
-    chunks = [paragraph.text for paragraph in document.paragraphs]
-    chunks.extend(cell.text for table in document.tables for row in table.rows for cell in row.cells)
+    chunks: list[str] = []
+    for block in document.iter_inner_content():
+        if isinstance(block, Paragraph):
+            chunks.append(block.text)
+        elif isinstance(block, Table):
+            chunks.extend(cell.text for row in block.rows for cell in row.cells)
     return "\n".join(chunks)
 
 
