@@ -28,6 +28,10 @@ class ResumeFileTooLarge(ResumeTextExtractionError):
     """Raised when an upload exceeds the parser's in-memory size limit."""
 
 
+class ResumeExtractedTextTooLarge(ResumeTextExtractionError):
+    """Raised when extracted resume text exceeds its character limit."""
+
+
 def extract_resume_text(filename: str, content: bytes) -> str:
     """Extract bounded, non-empty text from a supported resume file."""
     extension = PurePath(filename).suffix.lower()
@@ -54,7 +58,7 @@ def extract_resume_text(filename: str, content: bytes) -> str:
             raise ResumeTextExtractionError("PDF 中没有可提取文本，可能是扫描件；暂不支持 OCR")
         raise ResumeTextExtractionError("文件中没有可提取文本")
     if len(text) > MAX_EXTRACTED_CHARS:
-        raise ResumeTextExtractionError("提取文本超过 80,000 字符限制")
+        raise ResumeExtractedTextTooLarge("提取文本超过 80,000 字符限制")
     return text
 
 
