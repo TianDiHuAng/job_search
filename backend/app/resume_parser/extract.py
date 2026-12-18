@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+from io import BytesIO
+from pathlib import PurePath
+
+from docx import Document
+
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_EXTRACTED_CHARS = 80_000
+_SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".md", ".txt"}
+
+
+class ResumeParserError(Exception):
+    """Base class for safe resume parser errors."""
+
+
+class UnsupportedResumeFile(ResumeParserError):
+    """Raised when a resume filename has an unsupported extension."""
+
+
+class ResumeTextExtractionError(ResumeParserError):
+    """Raised when a supported file cannot produce usable text."""
+
+
+class ResumeFileTooLarge(ResumeTextExtractionError):
+    """Raised when an upload exceeds the parser's in-memory size limit."""
+
+
+def extract_resume_text(filename: str, content: bytes) -> str:
+    """Extract bounded, non-empty text from a supported resume file."""
+    extension = PurePath(filename).suffix.lower()
+    if extension not in _SUPPORTED_EXTENSIONS:
+        raise UnsupportedResumeFile("仅支持 PDF、DOCX、Markdown 和 TXT 文件")
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise ResumeFileTooLarge("上传文件超过 10 MiB 限制")
+
+    try:
+        if extension in {".md", ".txt"}:
+            text = _extract_text_file(content)
+        elif extension == ".docx":
+            text = _extract_docx(content)
+        else:
+            text = _extract_pdf(content)
+    except ResumeParserError:
+        raise
+    except Exception as exc:
+        raise ResumeTextExtractionError("文件损坏或无法提取文本") from exc
+
+    text = text.strip()
+    if not text:
+        if extension == ".pdf":
+            raise ResumeTextExtractionError("PDF 中没有可提取文本，可能是扫描件；暂不支持 OCR")
+        raise ResumeTextExtractionError("文件中没有可提取文本")
+    if len(text) > MAX_EXTRACTED_CHARS:
+        raise ResumeTextExtractionError("提取文本超过 80,000 字符限制")
+    return text
+
+
+def _extract_text_file(content: bytes) -> str:
+    try:
+        return content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        try:
+            return content.decode("gb18030")
+        except UnicodeDecodeError as exc:
+            raise ResumeTextExtractionError("文本文件编码无法识别") from exc
+
+
+def _extract_docx(content: bytes) -> str:
+    document = Document(BytesIO(content))
+    chunks = [paragraph.text for paragraph in document.paragraphs]
+    chunks.extend(cell.text for table in document.tables for row in table.rows for cell in row.cells)
+    return "\n".join(chunks)
+
+
+def _extract_pdf(content: bytes) -> str:
+    import pdfplumber
+
+    chunks: list[str] = []
+    with pdfplumber.open(BytesIO(content)) as pdf:
+        for page in pdf.pages:
+            page_text = page.extract_text() or ""
+            if page_text:
+                chunks.append(page_text)
+    return "\n".join(chunks)

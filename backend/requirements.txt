@@ -9,6 +9,7 @@ bcrypt
 cryptography
 httpx
 python-docx
+pdfplumber
 playwright
 pytest
 pytest-asyncio
