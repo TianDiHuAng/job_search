@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+from pathlib import PurePosixPath
 from typing import Any
 
 import pytest
@@ -121,7 +122,17 @@ def test_parse_supported_formats_returns_preview_only(
     assert received and received[0]
 
 
-def test_parse_uses_sanitized_basename_when_model_name_is_empty(client, auth_headers, monkeypatch):
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "C:\\fakepath\\Lin_Resume.txt",
+        "/tmp/Lin_Resume.txt",
+    ],
+)
+def test_parse_uses_sanitized_basename_across_client_path_conventions(
+    client, auth_headers, monkeypatch, filename: str
+):
+    monkeypatch.setattr("app.routers.resume_parser.PurePath", PurePosixPath)
     parsed = {"basics": {"name": ""}, "summary": "", "work": []}
     _stub_parser(monkeypatch, type("Parsed", (), {"data": parsed, "warnings": []})())
     client.put(
@@ -132,12 +143,26 @@ def test_parse_uses_sanitized_basename_when_model_name_is_empty(client, auth_hea
 
     response = client.post(
         "/api/resume-parser/parse",
-        files={"file": ("C:\\fakepath\\Lin_Resume.txt", b"source text")},
+        files={"file": (filename, b"source text")},
         headers=auth_headers,
     )
 
     assert response.status_code == 200
     assert response.json()["name"] == "Lin_Resume"
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "C:\\fakepath\\Lin_Resume.txt",
+        "/tmp/Lin_Resume.txt",
+    ],
+)
+def test_suggested_name_takes_basename_independent_of_host(monkeypatch, filename: str):
+    monkeypatch.setattr("app.routers.resume_parser.PurePath", PurePosixPath)
+    from app.routers.resume_parser import _suggested_name
+
+    assert _suggested_name("", filename) == "Lin_Resume"
 
 
 @pytest.mark.parametrize(

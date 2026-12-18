@@ -17,6 +17,14 @@
 - `git diff --check` — clean before final staging.
 - Tests used `E:\ai_project\something\jobpilot\backend\.venv\Scripts\python.exe`. Installed `python-multipart` into that venv because multipart support was not present in its preexisting environment.
 
+## Review Fix Evidence
+
+- Reproduced the cross-platform filename bug first: with POSIX path semantics forced, the new regression cases failed for both `C:\\fakepath\\Lin_Resume.txt` and `/tmp/Lin_Resume.txt` (3 focused failures including the API case).
+- Updated suggested-name fallback to split client filenames on both slash conventions before stripping the extension with `PurePosixPath`, preserving the existing parsed-name and `导入简历` fallbacks.
+- Focused after fix: `python -m pytest tests/test_resume_parser_api.py -q` — 22 passed.
+- Full backend after fix: `python -m pytest tests -q` — 106 passed.
+- Review fix commit: `fix: sanitize uploaded resume names cross-platform`.
+
 ## Commit
 
 `feat: expose authenticated resume parse endpoint`

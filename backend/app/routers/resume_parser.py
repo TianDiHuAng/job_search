@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from pathlib import PurePath
+from pathlib import PurePath, PurePosixPath
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -44,8 +44,8 @@ def _suggested_name(parsed_name: str, filename: str) -> str:
     name = parsed_name.strip()
     if name:
         return name
-    basename = PurePath(filename.replace("/", "\\")).name
-    stem = PurePath(basename).stem
+    basename = re.split(r"[/\\]", filename)[-1]
+    stem = PurePosixPath(basename).stem
     stem = re.sub(r"[\x00-\x1f\x7f]", "", stem).strip(" .")
     return stem[:100] or "导入简历"
 
