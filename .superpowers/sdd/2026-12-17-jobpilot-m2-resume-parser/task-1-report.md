@@ -73,3 +73,12 @@ All commands used the required interpreter:
 - TDD green/focused: `python -m pytest tests/test_resume_extraction.py -q` → **11 passed in 0.29s**.
 - Full backend: `python -m pytest tests -q` → **71 passed in 27.78s**.
 - Commands ran from `backend` using `E:\\ai_project\\something\\jobpilot\\backend\\.venv\\Scripts\\python.exe`.
+
+## Scoped Review Fix — Boundary Whitespace Budget
+
+- Added regressions for a DOCX paragraph exactly `MAX_EXTRACTED_CHARS` followed by empty/trailing whitespace chunks, and for leading/trailing whitespace chunks around content.
+- TDD red: `python -m pytest tests/test_resume_extraction.py -q` → **1 failed, 15 passed**; the old accumulator charged an inter-chunk separator before the empty paragraph and raised `ResumeExtractedTextTooLarge`.
+- Implemented a streaming accumulator that commits only content and internal separators to the running budget while deferring whitespace removable by the final `.strip()`; overflow still raises while reading the current block/page.
+- Focused green: `python -m pytest tests/test_resume_extraction.py -q` → **16 passed in 0.61s**.
+- Full backend: `python -m pytest tests -q` → **111 passed in 31.31s**.
+- `git diff --check` → clean.

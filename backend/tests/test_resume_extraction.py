@@ -97,6 +97,28 @@ def test_extracts_pdf_text() -> None:
     assert "Jane Doe" in extract_resume_text("resume.pdf", _pdf_bytes("Jane Doe"))
 
 
+def test_docx_allows_max_length_paragraph_with_empty_and_trailing_chunks() -> None:
+    document = Document()
+    document.add_paragraph("x" * MAX_EXTRACTED_CHARS)
+    document.add_paragraph("")
+    document.add_paragraph(" \t")
+    output = BytesIO()
+    document.save(output)
+
+    assert extract_resume_text("resume.docx", output.getvalue()) == "x" * MAX_EXTRACTED_CHARS
+
+
+def test_docx_strips_leading_and_trailing_whitespace_chunks_before_bounding() -> None:
+    document = Document()
+    document.add_paragraph(" \n\t")
+    document.add_paragraph("Jane Doe")
+    document.add_paragraph("\n  ")
+    output = BytesIO()
+    document.save(output)
+
+    assert extract_resume_text("resume.docx", output.getvalue()) == "Jane Doe"
+
+
 def test_docx_stops_reading_paragraphs_after_exceeding_budget(monkeypatch) -> None:
     document = Document()
     document.add_paragraph("x" * (MAX_EXTRACTED_CHARS + 1))

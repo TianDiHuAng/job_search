@@ -36,19 +36,40 @@ class _BoundedTextAccumulator:
     """Collect extracted chunks without retaining text beyond the parser limit."""
 
     def __init__(self) -> None:
-        self._chunks: list[str] = []
-        self._length = 0
+        self._text = ""
+        self._pending_whitespace = ""
+        self._seen_chunk = False
+        self._has_content = False
 
     def add(self, text: str) -> None:
-        separator_length = 1 if self._chunks else 0
-        length = self._length + len(text) + separator_length
-        if length > MAX_EXTRACTED_CHARS:
+        separator = "\n" if self._seen_chunk else ""
+        self._seen_chunk = True
+        fragment = separator + text
+
+        if not self._has_content:
+            fragment = fragment.lstrip()
+            if not fragment:
+                return
+            self._has_content = True
+
+        combined = self._pending_whitespace + fragment
+        last_content = -1
+        for index in range(len(combined) - 1, -1, -1):
+            if not combined[index].isspace():
+                last_content = index
+                break
+        if last_content < 0:
+            self._pending_whitespace = combined
+            return
+
+        committed = combined[: last_content + 1]
+        if len(self._text) + len(committed) > MAX_EXTRACTED_CHARS:
             raise ResumeExtractedTextTooLarge("提取文本超过 80,000 字符限制")
-        self._chunks.append(text)
-        self._length = length
+        self._text += committed
+        self._pending_whitespace = combined[last_content + 1 :]
 
     def text(self) -> str:
-        return "\n".join(self._chunks)
+        return self._text
 
 
 def extract_resume_text(filename: str, content: bytes) -> str:
