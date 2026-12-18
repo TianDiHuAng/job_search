@@ -4,9 +4,12 @@ from io import BytesIO
 
 import pytest
 from docx import Document
+from docx.table import _Cell
+from docx.text.paragraph import Paragraph
 
 from app.resume_parser.extract import (
     MAX_EXTRACTED_CHARS,
+    ResumeExtractedTextTooLarge,
     ResumeTextExtractionError,
     UnsupportedResumeFile,
     extract_resume_text,
@@ -92,6 +95,86 @@ def test_extracts_docx_paragraphs_and_tables_in_source_order() -> None:
 
 def test_extracts_pdf_text() -> None:
     assert "Jane Doe" in extract_resume_text("resume.pdf", _pdf_bytes("Jane Doe"))
+
+
+def test_docx_stops_reading_paragraphs_after_exceeding_budget(monkeypatch) -> None:
+    document = Document()
+    document.add_paragraph("x" * (MAX_EXTRACTED_CHARS + 1))
+    document.add_paragraph("must not be read")
+    output = BytesIO()
+    document.save(output)
+
+    original_text = Paragraph.text
+    paragraphs_read = 0
+
+    def tracked_text(paragraph: Paragraph) -> str:
+        nonlocal paragraphs_read
+        paragraphs_read += 1
+        return original_text.fget(paragraph)
+
+    monkeypatch.setattr(Paragraph, "text", property(tracked_text))
+
+    with pytest.raises(ResumeExtractedTextTooLarge, match="80,000"):
+        extract_resume_text("expanded.docx", output.getvalue())
+
+    assert paragraphs_read == 1
+
+
+def test_docx_stops_reading_table_cells_after_exceeding_budget(monkeypatch) -> None:
+    document = Document()
+    table = document.add_table(rows=1, cols=2)
+    table.cell(0, 0).text = "x" * (MAX_EXTRACTED_CHARS + 1)
+    table.cell(0, 1).text = "must not be read"
+    output = BytesIO()
+    document.save(output)
+
+    original_text = _Cell.text
+    cells_read = 0
+
+    def tracked_text(cell: _Cell) -> str:
+        nonlocal cells_read
+        cells_read += 1
+        return original_text.fget(cell)
+
+    monkeypatch.setattr(_Cell, "text", property(tracked_text))
+
+    with pytest.raises(ResumeExtractedTextTooLarge, match="80,000"):
+        extract_resume_text("expanded.docx", output.getvalue())
+
+    assert cells_read == 1
+
+
+def test_pdf_stops_reading_pages_after_exceeding_budget(monkeypatch) -> None:
+    import pdfplumber
+
+    class Page:
+        def __init__(self, text: str) -> None:
+            self.text = text
+            self.read = False
+
+        def extract_text(self) -> str:
+            self.read = True
+            return self.text
+
+    pages = [Page("x" * 40_001), Page("y" * 40_001), Page("must not be read")]
+
+    class Pdf:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args) -> None:
+            return None
+
+        @property
+        def pages(self):
+            return pages
+
+    monkeypatch.setattr(pdfplumber, "open", lambda _source: Pdf())
+
+    with pytest.raises(ResumeExtractedTextTooLarge, match="80,000"):
+        extract_resume_text("expanded.pdf", _pdf_bytes("in-memory fixture"))
+
+    assert [page.read for page in pages] == [True, True, False]
 
 
 def test_empty_or_scanned_pdf_raises_without_ocr() -> None:

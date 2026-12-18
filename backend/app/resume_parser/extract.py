@@ -32,6 +32,25 @@ class ResumeExtractedTextTooLarge(ResumeTextExtractionError):
     """Raised when extracted resume text exceeds its character limit."""
 
 
+class _BoundedTextAccumulator:
+    """Collect extracted chunks without retaining text beyond the parser limit."""
+
+    def __init__(self) -> None:
+        self._chunks: list[str] = []
+        self._length = 0
+
+    def add(self, text: str) -> None:
+        separator_length = 1 if self._chunks else 0
+        length = self._length + len(text) + separator_length
+        if length > MAX_EXTRACTED_CHARS:
+            raise ResumeExtractedTextTooLarge("提取文本超过 80,000 字符限制")
+        self._chunks.append(text)
+        self._length = length
+
+    def text(self) -> str:
+        return "\n".join(self._chunks)
+
+
 def extract_resume_text(filename: str, content: bytes) -> str:
     """Extract bounded, non-empty text from a supported resume file."""
     extension = PurePath(filename).suffix.lower()
@@ -74,22 +93,24 @@ def _extract_text_file(content: bytes) -> str:
 
 def _extract_docx(content: bytes) -> str:
     document = Document(BytesIO(content))
-    chunks: list[str] = []
+    chunks = _BoundedTextAccumulator()
     for block in document.iter_inner_content():
         if isinstance(block, Paragraph):
-            chunks.append(block.text)
+            chunks.add(block.text)
         elif isinstance(block, Table):
-            chunks.extend(cell.text for row in block.rows for cell in row.cells)
-    return "\n".join(chunks)
+            for row in block.rows:
+                for cell in row.cells:
+                    chunks.add(cell.text)
+    return chunks.text()
 
 
 def _extract_pdf(content: bytes) -> str:
     import pdfplumber
 
-    chunks: list[str] = []
+    chunks = _BoundedTextAccumulator()
     with pdfplumber.open(BytesIO(content)) as pdf:
         for page in pdf.pages:
             page_text = page.extract_text() or ""
             if page_text:
-                chunks.append(page_text)
-    return "\n".join(chunks)
+                chunks.add(page_text)
+    return chunks.text()
