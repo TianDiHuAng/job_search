@@ -38,35 +38,59 @@ class _BoundedTextAccumulator:
     def __init__(self) -> None:
         self._text = ""
         self._pending_whitespace = ""
+        self._pending_whitespace_overflow = False
         self._seen_chunk = False
         self._has_content = False
 
     def add(self, text: str) -> None:
         separator = "\n" if self._seen_chunk else ""
         self._seen_chunk = True
-        fragment = separator + text
-
         if not self._has_content:
-            fragment = fragment.lstrip()
-            if not fragment:
+            first_content = self._first_non_whitespace(text)
+            if first_content is None:
                 return
             self._has_content = True
-
-        combined = self._pending_whitespace + fragment
-        last_content = -1
-        for index in range(len(combined) - 1, -1, -1):
-            if not combined[index].isspace():
-                last_content = index
-                break
-        if last_content < 0:
-            self._pending_whitespace = combined
+            self._commit_content(text, first_content)
             return
 
-        committed = combined[: last_content + 1]
-        if len(self._text) + len(committed) > MAX_EXTRACTED_CHARS:
+        self._append_pending(separator)
+        first_content = self._first_non_whitespace(text)
+        if first_content is None:
+            self._append_pending(text)
+            return
+        self._commit_content(text, first_content)
+
+    @staticmethod
+    def _first_non_whitespace(text: str) -> int | None:
+        for index, character in enumerate(text):
+            if not character.isspace():
+                return index
+        return None
+
+    def _append_pending(self, whitespace: str, start: int = 0) -> None:
+        available = MAX_EXTRACTED_CHARS - len(self._pending_whitespace)
+        whitespace_length = len(whitespace) - start
+        retained = min(whitespace_length, available)
+        if retained:
+            self._pending_whitespace += whitespace[start : start + retained]
+        if retained < whitespace_length:
+            self._pending_whitespace_overflow = True
+
+    def _commit_content(self, text: str, first_content: int) -> None:
+        last_content = len(text) - 1
+        while text[last_content].isspace():
+            last_content -= 1
+        committed_length = last_content - first_content + 1
+        if (
+            self._pending_whitespace_overflow
+            or len(self._text) + len(self._pending_whitespace) + committed_length
+            > MAX_EXTRACTED_CHARS
+        ):
             raise ResumeExtractedTextTooLarge("提取文本超过 80,000 字符限制")
-        self._text += committed
-        self._pending_whitespace = combined[last_content + 1 :]
+        self._text += self._pending_whitespace + text[first_content : last_content + 1]
+        self._pending_whitespace = ""
+        self._pending_whitespace_overflow = False
+        self._append_pending(text, last_content + 1)
 
     def text(self) -> str:
         return self._text

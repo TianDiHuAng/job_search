@@ -199,6 +199,83 @@ def test_pdf_stops_reading_pages_after_exceeding_budget(monkeypatch) -> None:
     assert [page.read for page in pages] == [True, True, False]
 
 
+def test_pdf_discards_oversized_trailing_whitespace_with_bounded_pending_state(
+    monkeypatch,
+) -> None:
+    import pdfplumber
+    from app.resume_parser import extract
+
+    class Page:
+        def __init__(self, text: str) -> None:
+            self.text = text
+
+        def extract_text(self) -> str:
+            return self.text
+
+    class Pdf:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args) -> None:
+            return None
+
+        pages = [Page("Jane Doe"), Page(" " * (MAX_EXTRACTED_CHARS * 4))]
+
+    original_add = extract._BoundedTextAccumulator.add
+    pending_lengths: list[int] = []
+
+    def tracked_add(accumulator, text: str) -> None:
+        original_add(accumulator, text)
+        pending_lengths.append(len(accumulator._pending_whitespace))
+
+    monkeypatch.setattr(pdfplumber, "open", lambda _source: Pdf())
+    monkeypatch.setattr(extract._BoundedTextAccumulator, "add", tracked_add)
+
+    assert extract_resume_text("resume.pdf", _pdf_bytes("in-memory fixture")) == "Jane Doe"
+    assert pending_lengths
+    assert max(pending_lengths) <= MAX_EXTRACTED_CHARS
+
+
+def test_pdf_raises_when_oversized_pending_whitespace_becomes_internal(
+    monkeypatch,
+) -> None:
+    import pdfplumber
+
+    class Page:
+        def __init__(self, text: str) -> None:
+            self.text = text
+            self.read = False
+
+        def extract_text(self) -> str:
+            self.read = True
+            return self.text
+
+    pages = [
+        Page("Jane Doe"),
+        Page(" " * (MAX_EXTRACTED_CHARS * 2)),
+        Page("Engineer"),
+        Page("must not be read"),
+    ]
+
+    class Pdf:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args) -> None:
+            return None
+
+        @property
+        def pages(self):
+            return pages
+
+    monkeypatch.setattr(pdfplumber, "open", lambda _source: Pdf())
+
+    with pytest.raises(ResumeExtractedTextTooLarge, match="80,000"):
+        extract_resume_text("expanded.pdf", _pdf_bytes("in-memory fixture"))
+
+    assert [page.read for page in pages] == [True, True, True, False]
+
+
 def test_empty_or_scanned_pdf_raises_without_ocr() -> None:
     with pytest.raises(ResumeTextExtractionError, match="扫描"):
         extract_resume_text("scan.pdf", _pdf_bytes())
