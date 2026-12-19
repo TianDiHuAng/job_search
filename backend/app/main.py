@@ -18,6 +18,7 @@ from app.routers import (
     settings,
     templates,
 )
+from app.version import APP_NAME, APP_VERSION
 
 
 @asynccontextmanager
@@ -44,6 +45,10 @@ def create_app() -> FastAPI:
     @app.get("/api/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/api/version")
+    def version() -> dict[str, str]:
+        return {"name": APP_NAME, "version": APP_VERSION}
 
     app.include_router(auth.router)
     app.include_router(settings.router)
