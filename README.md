@@ -37,21 +37,21 @@ JobPilot runs as four services. Long-running browser work is deliberately **not*
 done inside the API process.
 
 ```
-                      ┌──────────────────────────────┐
-   browser (8080) ──▶ │  web      nginx + built SPA   │  reverse-proxies /api
-                      └──────────────┬───────────────┘
-                                     │
-                      ┌──────────────▼───────────────┐
-                      │  api      FastAPI (uvicorn)   │  auth, resumes, matching,
-                      │           headless Chromium    │  materials, applications,
-                      │           for PDF export       │  crawl orchestration
-                      └───────┬───────────────┬───────┘
-                              │ shared DB     │ authenticated internal RPC
-                    ┌─────────▼──────┐  ┌─────▼──────────────────────────┐
-                    │ worker         │  │ browser (headed Chromium        │
-                    │ DB-backed crawl│  │ under Xvfb; per-user/site       │
-                    │ task loop      │  │ profiles; VNC for manual login) │
-                    └────────────────┘  └────────────────────────────────┘
+                           ┌──────────────────────────────┐
+   user browser (8080) ──▶ │  web      nginx + built SPA   │  reverse-proxies /api
+                           └──────────────┬───────────────┘
+                                          │
+                           ┌──────────────▼───────────────┐
+                           │  api      FastAPI (uvicorn)   │  auth, resumes, matching,
+                           │           headless Chromium    │  materials, applications,
+                           │           for PDF export       │  crawl orchestration
+                           └───────┬───────────────┬───────┘
+                                   │ shared DB     │ authenticated internal RPC
+                         ┌─────────▼──────┐  ┌─────▼──────────────────────────┐
+                         │ worker         │  │ browser (headed Chromium        │
+                         │ DB-backed crawl│  │ under Xvfb; per-user/site       │
+                         │ task loop      │  │ profiles; VNC for manual login) │
+                         └────────────────┘  └────────────────────────────────┘
 ```
 
 | Service | Image | Host port | Purpose |
