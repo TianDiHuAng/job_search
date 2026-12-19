@@ -40,10 +40,16 @@ import {
   matchJob,
   type MatchReport,
 } from "../api/matching";
+import {
+  createMaterial,
+  type Material,
+  type MaterialKind,
+} from "../api/materials";
 
 const SITE = "boss";
 const SITE_LABEL = "Boss 直聘";
 const PAGE_SIZE = 10;
+const MATERIAL_ERROR_FALLBACK = "生成失败，请稍后重试。";
 
 const SESSION_STATUS_LABELS: Record<string, string> = {
   needs_login: "需要登录",
@@ -114,6 +120,81 @@ function errorMessage(reason: unknown, fallback: string): string {
     }
   }
   return fallback;
+}
+
+/** Bounded set of display labels for a JSON-Resume `skills` array. */
+function skillLabels(skills: unknown): string[] {
+  if (!Array.isArray(skills)) {
+    return [];
+  }
+  const labels: string[] = [];
+  const push = (value: unknown) => {
+    if (typeof value === "string" && value.trim()) {
+      labels.push(value.trim());
+    }
+  };
+  for (const entry of skills) {
+    if (typeof entry === "string") {
+      push(entry);
+    } else if (typeof entry === "object" && entry !== null) {
+      const record = entry as { name?: unknown; keywords?: unknown };
+      push(record.name);
+      if (Array.isArray(record.keywords)) {
+        record.keywords.forEach(push);
+      }
+    }
+  }
+  // De-duplicate while preserving order.
+  return Array.from(new Set(labels));
+}
+
+/** Greeting text: the flattened `text` field, falling back to `content.text`. */
+function materialGreetingText(material: Material): string {
+  if (material.text && material.text.trim()) {
+    return material.text;
+  }
+  const raw = material.content?.text;
+  return typeof raw === "string" ? raw : "";
+}
+
+/**
+ * Copy text to the clipboard with a graceful degradation path: prefer the async
+ * Clipboard API and fall back to a hidden textarea + `document.execCommand`.
+ * Resolves to whether the copy succeeded; never throws.
+ */
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    if (
+      typeof navigator !== "undefined" &&
+      navigator.clipboard &&
+      typeof navigator.clipboard.writeText === "function"
+    ) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall through to the legacy path below.
+  }
+  try {
+    if (
+      typeof document !== "undefined" &&
+      typeof document.execCommand === "function"
+    ) {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(area);
+      return ok;
+    }
+  } catch {
+    // Ignore and report failure.
+  }
+  return false;
 }
 
 function numberFrom(value: unknown): number {
@@ -226,6 +307,137 @@ function MatchDetailPanel({ report }: { report: MatchReport }) {
           </div>
         ) : null,
       )}
+    </div>
+  );
+}
+
+/** Best-effort warning string from a material's content (never raw HTML). */
+function materialWarning(material: Material | null): string {
+  const warning = material?.content?.warning;
+  return typeof warning === "string" ? warning : "";
+}
+
+/**
+ * Per-job materials generation: the "生成招呼语" / "生成定制简历" actions and
+ * their read-only results. The greeting is shown as text with a copy button;
+ * the tailored resume is shown as a summary + skills preview. Every value is a
+ * React text node (never raw HTML) and no token ever appears in a URL.
+ */
+function MaterialsPanel({ jobId, useLlm }: { jobId: number; useLlm: boolean }) {
+  const [greeting, setGreeting] = useState<Material | null>(null);
+  const [tailored, setTailored] = useState<Material | null>(null);
+  const [busyKind, setBusyKind] = useState<MaterialKind | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+
+  async function handleGenerate(kind: MaterialKind) {
+    setBusyKind(kind);
+    setError(null);
+    setCopyState("idle");
+    try {
+      const material = await createMaterial(jobId, { kind, use_llm: useLlm });
+      if (kind === "greeting") {
+        setGreeting(material);
+      } else if (kind === "tailored_resume") {
+        setTailored(material);
+      }
+    } catch (reason) {
+      setError(errorMessage(reason, MATERIAL_ERROR_FALLBACK));
+    } finally {
+      setBusyKind(null);
+    }
+  }
+
+  async function handleCopy(text: string) {
+    const ok = await copyTextToClipboard(text);
+    setCopyState(ok ? "copied" : "failed");
+  }
+
+  const greetingText = greeting ? materialGreetingText(greeting) : "";
+  const summary =
+    tailored && typeof tailored.content?.summary === "string"
+      ? tailored.content.summary
+      : "";
+  const skills = tailored ? skillLabels(tailored.content?.skills) : [];
+  const warning = materialWarning(greeting) || materialWarning(tailored);
+
+  return (
+    <div
+      data-testid={`materials-panel-${jobId}`}
+      className="mt-3 space-y-3 rounded-md border border-slate-200 bg-white p-3 text-sm text-slate-700"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs text-slate-500">求职素材</span>
+        <button
+          type="button"
+          onClick={() => void handleGenerate("greeting")}
+          disabled={busyKind !== null}
+          className="rounded-md border border-slate-300 px-3 py-1 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+        >
+          {busyKind === "greeting" ? "生成中…" : "生成招呼语"}
+        </button>
+        <button
+          type="button"
+          onClick={() => void handleGenerate("tailored_resume")}
+          disabled={busyKind !== null}
+          className="rounded-md border border-slate-300 px-3 py-1 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+        >
+          {busyKind === "tailored_resume" ? "生成中…" : "生成定制简历"}
+        </button>
+      </div>
+      {error ? (
+        <p role="alert" className="text-xs text-red-600">
+          {error}
+        </p>
+      ) : null}
+      {greeting ? (
+        <div data-testid="greeting-result" className="space-y-1">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <h3 className="font-medium text-slate-900">招呼语</h3>
+            <button
+              type="button"
+              onClick={() => void handleCopy(greetingText)}
+              className="rounded-md border border-slate-300 px-2 py-0.5 text-xs text-slate-700 hover:bg-slate-50"
+            >
+              复制
+            </button>
+          </div>
+          <p data-testid="greeting-text" className="whitespace-pre-wrap">
+            {greetingText}
+          </p>
+          {copyState === "copied" ? (
+            <p className="text-xs text-emerald-700">已复制</p>
+          ) : copyState === "failed" ? (
+            <p className="text-xs text-amber-700">复制失败，请手动选择文本复制。</p>
+          ) : null}
+        </div>
+      ) : null}
+      {tailored ? (
+        <div data-testid="tailored-resume-preview" className="space-y-1">
+          <h3 className="font-medium text-slate-900">定制简历预览</h3>
+          {summary ? (
+            <p className="whitespace-pre-wrap">{summary}</p>
+          ) : (
+            <p className="text-xs text-slate-500">暂无摘要</p>
+          )}
+          {skills.length > 0 ? (
+            <div>
+              <span className="text-xs text-slate-500">技能</span>
+              <ul className="mt-1 flex flex-wrap gap-2">
+                {skills.map((label, index) => (
+                  <li
+                    key={`${label}-${index}`}
+                    className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600"
+                  >
+                    {label}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {warning ? <p className="text-xs text-amber-700">{warning}</p> : null}
     </div>
   );
 }
@@ -945,6 +1157,7 @@ export default function JobPool() {
                         </button>
                       ) : null}
                     </div>
+                    <MaterialsPanel jobId={job.id} useLlm={useLlm} />
                     {report && detailJobId === job.id ? (
                       <MatchDetailPanel report={report} />
                     ) : null}

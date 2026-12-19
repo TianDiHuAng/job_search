@@ -16,11 +16,12 @@ const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   put: vi.fn(),
+  del: vi.fn(),
   fetch: vi.fn(),
 }));
 
 vi.mock("../api/client", () => ({
-  default: { get: mocks.get, post: mocks.post, put: mocks.put },
+  default: { get: mocks.get, post: mocks.post, put: mocks.put, delete: mocks.del },
   getStoredToken: () => "test-token",
 }));
 
@@ -104,6 +105,27 @@ function reportFor(jobId: number, overrides: Record<string, unknown> = {}) {
     missing_skills: [],
     reasons: [],
     gaps: [],
+    engine: "rules",
+    model: null,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+/** Mirror of the backend `MaterialOut` payload, for network-mocked tests. */
+function materialFor(
+  jobId: number,
+  kind: string,
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    id: 900 + jobId,
+    job_id: jobId,
+    resume_id: 1,
+    kind,
+    content: {},
+    text: "",
     engine: "rules",
     model: null,
     created_at: "2026-01-01T00:00:00Z",
@@ -229,6 +251,7 @@ beforeEach(() => {
   mocks.get.mockReset();
   mocks.post.mockReset();
   mocks.put.mockReset();
+  mocks.del.mockReset();
   mocks.fetch.mockReset();
   vi.stubGlobal("fetch", mocks.fetch);
   installApi();
@@ -241,6 +264,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+  Reflect.deleteProperty(navigator, "clipboard");
 });
 
 test("renders the job pool list safely as text", async () => {
@@ -583,4 +607,171 @@ test("shows a safe message when a match request fails", async () => {
   expect(container.textContent).toContain("匹配失败，请稍后重试。");
   expect(container.querySelector('[data-testid="match-badge-1"]')).toBeNull();
   expect(container.querySelector("img")).toBeNull();
+});
+
+// ---------------------------------------------------------------------------
+// M5 materials generation UI
+// ---------------------------------------------------------------------------
+
+test("generates a greeting and shows the greeting text", async () => {
+  installApi({ jobsPage: pageWithJobs([makeJob({ id: 1 })]) });
+  mocks.post.mockImplementation(async (url: string, body?: { kind?: string }) => {
+    if (url === "/jobs/1/materials" && body?.kind === "greeting") {
+      return {
+        data: materialFor(1, "greeting", { text: "您好，我是张三，希望能进一步沟通。" }),
+      };
+    }
+    return { data: {} };
+  });
+
+  await renderPage();
+
+  await act(async () => {
+    button("生成招呼语").click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(mocks.post).toHaveBeenCalledWith(
+    "/jobs/1/materials",
+    expect.objectContaining({ kind: "greeting", use_llm: false }),
+  );
+  expect(container.textContent).toContain("您好，我是张三，希望能进一步沟通。");
+  expect(maybeButton("复制")).toBeTruthy();
+});
+
+test("generates a tailored resume and shows summary + skills preview", async () => {
+  installApi({ jobsPage: pageWithJobs([makeJob({ id: 1 })]) });
+  mocks.post.mockImplementation(async (url: string, body?: { kind?: string }) => {
+    if (url === "/jobs/1/materials" && body?.kind === "tailored_resume") {
+      return {
+        data: materialFor(1, "tailored_resume", {
+          content: {
+            summary: "面向 Acme 的 Python Engineer 岗位，重点突出 Python 技能。",
+            skills: [
+              { name: "Python", keywords: ["FastAPI", "SQLAlchemy"] },
+              "Docker",
+            ],
+          },
+        }),
+      };
+    }
+    return { data: {} };
+  });
+
+  await renderPage();
+
+  await act(async () => {
+    button("生成定制简历").click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(mocks.post).toHaveBeenCalledWith(
+    "/jobs/1/materials",
+    expect.objectContaining({ kind: "tailored_resume", use_llm: false }),
+  );
+  const preview = container.querySelector('[data-testid="tailored-resume-preview"]');
+  expect(preview).not.toBeNull();
+  const text = preview!.textContent ?? "";
+  expect(text).toContain("面向 Acme 的 Python Engineer 岗位");
+  expect(text).toContain("Python");
+  expect(text).toContain("FastAPI");
+  expect(text).toContain("SQLAlchemy");
+  expect(text).toContain("Docker");
+});
+
+test("copies the generated greeting to the clipboard", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", {
+    value: { writeText },
+    configurable: true,
+  });
+  installApi({ jobsPage: pageWithJobs([makeJob({ id: 1 })]) });
+  mocks.post.mockResolvedValue({
+    data: materialFor(1, "greeting", { text: "您好，复制这段招呼语。" }),
+  });
+
+  await renderPage();
+
+  await act(async () => {
+    button("生成招呼语").click();
+    await Promise.resolve();
+  });
+  await flush();
+  await act(async () => {
+    button("复制").click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(writeText).toHaveBeenCalledWith("您好，复制这段招呼语。");
+  expect(container.textContent).toContain("已复制");
+});
+
+test("shows a safe fallback message when material generation fails", async () => {
+  installApi({ jobsPage: pageWithJobs([makeJob({ id: 1 })]) });
+  mocks.post.mockRejectedValue(
+    new Error("network <img src=x onerror=alert(1)> boom"),
+  );
+
+  await renderPage();
+
+  await act(async () => {
+    button("生成招呼语").click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(container.textContent).toContain("生成失败，请稍后重试。");
+  expect(container.textContent).not.toContain("boom");
+  expect(container.querySelector("img")).toBeNull();
+});
+
+test("renders generated greeting markup as safe text, never HTML", async () => {
+  installApi({ jobsPage: pageWithJobs([makeJob({ id: 1 })]) });
+  mocks.post.mockResolvedValue({
+    data: materialFor(1, "greeting", {
+      text: "您好 <img src=x onerror=alert(1)> 世界",
+    }),
+  });
+
+  await renderPage();
+
+  await act(async () => {
+    button("生成招呼语").click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(container.textContent).toContain("您好 <img src=x onerror=alert(1)> 世界");
+  expect(container.querySelector("img")).toBeNull();
+});
+
+test("regenerating replaces the greeting with fresh text", async () => {
+  let calls = 0;
+  installApi({ jobsPage: pageWithJobs([makeJob({ id: 1 })]) });
+  mocks.post.mockImplementation(async (_url: string, body?: { kind?: string }) => {
+    if (body?.kind === "greeting") {
+      calls += 1;
+      return { data: materialFor(1, "greeting", { text: `第 ${calls} 次生成的招呼语` }) };
+    }
+    return { data: {} };
+  });
+
+  await renderPage();
+
+  await act(async () => {
+    button("生成招呼语").click();
+    await Promise.resolve();
+  });
+  await flush();
+  expect(container.textContent).toContain("第 1 次生成的招呼语");
+
+  await act(async () => {
+    button("生成招呼语").click();
+    await Promise.resolve();
+  });
+  await flush();
+  expect(container.textContent).toContain("第 2 次生成的招呼语");
 });
