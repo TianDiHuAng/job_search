@@ -247,3 +247,45 @@ class MatchReport(Base, table=True):
     model: str | None = Field(default=None)
     created_at: datetime = Field(default_factory=_utcnow)
     updated_at: datetime = Field(default_factory=_utcnow)
+
+
+class Material(Base, table=True):
+    """A persisted, user-scoped generated material for one job/resume.
+
+    ``content`` holds the structured payload (a JSON-Resume-shaped dict for a
+    tailored resume, ``{"text": ...}`` for greeting/cover letter) while ``text``
+    holds the flattened human-readable text (empty for tailored resumes). A row
+    is unique per ``(user, job, resume, kind)`` so regeneration upserts a single
+    row instead of accumulating duplicates.
+    """
+
+    __tablename__ = "materials"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('tailored_resume', 'greeting', 'cover_letter')",
+            name="ck_material_kind",
+        ),
+        CheckConstraint("engine IN ('rules', 'llm')", name="ck_material_engine"),
+        UniqueConstraint(
+            "user_id",
+            "job_id",
+            "resume_id",
+            "kind",
+            name="uq_material_user_job_resume_kind",
+        ),
+        Index("ix_materials_user_job_kind", "user_id", "job_id", "kind"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="users.id", index=True)
+    job_id: int = Field(foreign_key="jobs.id", index=True)
+    resume_id: int = Field(foreign_key="resumes.id", index=True)
+    kind: str
+    content: dict[str, Any] = Field(
+        default_factory=dict, sa_column=Column(JSON, nullable=False)
+    )
+    text: str = Field(default="", max_length=2000)
+    engine: str = Field(default="rules")
+    model: str | None = Field(default=None)
+    created_at: datetime = Field(default_factory=_utcnow)
+    updated_at: datetime = Field(default_factory=_utcnow)

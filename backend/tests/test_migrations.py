@@ -46,7 +46,13 @@ def test_upgrade_head_creates_all_tables_and_matches_models(tmp_path):
                 "SELECT name FROM sqlite_master WHERE type='table'"
             )
         }
-    assert {"users", "settings", "resumes", "resume_versions"}.issubset(tables)
+    assert {
+        "users",
+        "settings",
+        "resumes",
+        "resume_versions",
+        "materials",
+    }.issubset(tables)
 
     # ``alembic check`` diffs the models against the migrated schema; a clean
     # result proves the hand-off between autogenerate and the models is exact.
