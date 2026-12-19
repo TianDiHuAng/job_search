@@ -1,4 +1,4 @@
-"""Crawler worker process entrypoint; the engine is injected by Task 4."""
+"""Executable DB-backed crawler worker process."""
 
 from __future__ import annotations
 
@@ -6,15 +6,29 @@ import asyncio
 from typing import Any
 
 
+def build_engine():
+    """Build the production engine using the shared database and browser profile."""
+    from app.crawler.adapters.boss import BossZhipinAdapter
+    from app.crawler.browser import BrowserSessionProvider
+    from app.crawler.engine import CrawlEngine
+    from app.crawler.repository import CrawlRepository
+    from app.db import SessionLocal
+
+    return CrawlEngine(
+        CrawlRepository(SessionLocal),
+        BrowserSessionProvider(),
+        {"boss": BossZhipinAdapter()},
+    )
+
+
 async def run_worker(engine: Any | None = None) -> None:
-    """Run an injected engine, or return cleanly before Task 4 supplies one."""
-    if engine is None:
-        return
-    await engine.run_forever()
+    """Run an injected engine, or return cleanly for import/test use."""
+    if engine is not None:
+        await engine.run_forever()
 
 
 def main() -> None:
-    asyncio.run(run_worker())
+    asyncio.run(run_worker(build_engine()))
 
 
 if __name__ == "__main__":

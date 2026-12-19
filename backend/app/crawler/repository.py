@@ -1,0 +1,345 @@
+"""Database operations for leased, resumable crawler tasks."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from typing import Any, Iterator
+
+from sqlalchemy import func, update
+from sqlmodel import Session, select
+
+from app.models import CrawlTask, CrawlTaskEvent, Job
+from app.crawler.types import JobRecord
+
+_TERMINAL = {"completed", "failed", "cancelled"}
+_RAW_MAX_BYTES = 8192
+_RAW_MAX_DEPTH = 5
+_RAW_MAX_ITEMS = 100
+_SENSITIVE_KEY = re.compile(r"html|cookie|token|secret|storage|credential|authorization|csrf", re.I)
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class CrawlRepository:
+    """Transactional persistence operations; accepts a session factory or Engine."""
+
+    def __init__(self, session_factory: Any, *, lease_seconds: int = 60):
+        self.session_factory = session_factory
+        self.lease_seconds = max(1, int(lease_seconds))
+
+    @contextmanager
+    def _session(self) -> Iterator[Session]:
+        if isinstance(self.session_factory, Session):
+            yield self.session_factory
+            return
+        if callable(self.session_factory):
+            session = self.session_factory()
+        else:
+            session = Session(self.session_factory)
+        try:
+            yield session
+        finally:
+            session.close()
+
+    def claim_next_task(self, worker_id: str) -> CrawlTask | None:
+        now = _now()
+        with self._session() as session:
+            # Recover an expired lease to the queue without changing its checkpoint.
+            session.exec(
+                update(CrawlTask)
+                .where(CrawlTask.status == "running", CrawlTask.lease_until <= now)
+                .values(status="queued", worker_id=None, lease_until=None, updated_at=now)
+            )
+            session.commit()
+            task_id = session.exec(
+                select(CrawlTask.id)
+                .where(CrawlTask.status == "queued")
+                .order_by(CrawlTask.created_at, CrawlTask.id)
+                .limit(1)
+            ).first()
+            if task_id is None:
+                return None
+            result = session.exec(
+                update(CrawlTask)
+                .where(CrawlTask.id == task_id, CrawlTask.status == "queued")
+                .values(
+                    status="running",
+                    worker_id=worker_id,
+                    lease_until=now + timedelta(seconds=self.lease_seconds),
+                    started_at=func.coalesce(CrawlTask.started_at, now),
+                    updated_at=now,
+                )
+            )
+            if result.rowcount != 1:
+                session.rollback()
+                return None
+            self._append_event(session, task_id, "started", "Crawl started.")
+            session.commit()
+            return session.get(CrawlTask, task_id)
+
+    def get_task(self, task_id: int) -> CrawlTask | None:
+        with self._session() as session:
+            return session.get(CrawlTask, task_id)
+
+    def renew_lease(self, task_id: int, worker_id: str) -> bool:
+        now = _now()
+        with self._session() as session:
+            result = session.exec(
+                update(CrawlTask)
+                .where(
+                    CrawlTask.id == task_id,
+                    CrawlTask.status == "running",
+                    CrawlTask.worker_id == worker_id,
+                )
+                .values(lease_until=now + timedelta(seconds=self.lease_seconds), updated_at=now)
+            )
+            session.commit()
+            return result.rowcount == 1
+
+    def release_lease(self, task_id: int, worker_id: str) -> bool:
+        now = _now()
+        with self._session() as session:
+            result = session.exec(
+                update(CrawlTask)
+                .where(CrawlTask.id == task_id, CrawlTask.worker_id == worker_id)
+                .values(worker_id=None, lease_until=None, updated_at=now)
+            )
+            session.commit()
+            return result.rowcount == 1
+
+    def pause_task(self, task_id: int) -> bool:
+        return self._transition(task_id, {"queued", "running"}, "paused")
+
+    def resume_task(self, task_id: int) -> bool:
+        now = _now()
+        with self._session() as session:
+            task = session.get(CrawlTask, task_id)
+            if task is None or task.status != "paused":
+                return False
+            if task.worker_id and task.lease_until and task.lease_until > now:
+                task.status = "running"
+            else:
+                task.status = "queued"
+                task.worker_id = None
+                task.lease_until = None
+            task.updated_at = now
+            self._append_event(session, task_id, "resumed", "Crawl resumed.")
+            session.commit()
+            return True
+
+    def cancel_task(self, task_id: int) -> bool:
+        return self._transition(task_id, {"queued", "running", "paused"}, "cancelled", terminal=True)
+
+    def _transition(self, task_id: int, allowed: set[str], target: str, *, terminal: bool = False) -> bool:
+        now = _now()
+        with self._session() as session:
+            task = session.get(CrawlTask, task_id)
+            if task is None or task.status not in allowed:
+                return False
+            task.status = target
+            task.updated_at = now
+            if terminal:
+                task.finished_at = now
+                if not (task.worker_id and task.lease_until and task.lease_until > now):
+                    task.worker_id = None
+                    task.lease_until = None
+            self._append_event(session, task_id, target, f"Crawl {target}.")
+            session.commit()
+            return True
+
+    def commit_page(
+        self,
+        task_id: int,
+        worker_id: str,
+        jobs: list[JobRecord],
+        checkpoint: dict[str, Any],
+        *,
+        page_number: int,
+    ) -> int:
+        """Atomically upsert a page and commit its checkpoint and progress event."""
+        now = _now()
+        with self._session() as session:
+            task = session.get(CrawlTask, task_id)
+            if task is None or task.worker_id != worker_id or task.status not in {"running", "paused", "cancelled"}:
+                raise RuntimeError("Crawler lease was lost.")
+            inserted_or_updated = 0
+            for record in jobs:
+                external_id = _bounded_text(record.external_id, 200) or None
+                url = _canonical_url(record.url)
+                dedupe_hash = _bounded_text(record.dedupe_hash, 128) or None
+                if not external_id and not dedupe_hash:
+                    material = "|".join((record.title.casefold(), record.company.casefold(), (record.city or "").casefold()))
+                    dedupe_hash = hashlib.sha256(material.encode("utf-8")).hexdigest()
+                query = select(Job).where(Job.user_id == task.user_id, Job.site == task.site)
+                if external_id:
+                    query = query.where(Job.external_id == external_id)
+                else:
+                    query = query.where(Job.external_id.is_(None), Job.dedupe_hash == dedupe_hash)
+                existing = session.exec(query.limit(1)).first()
+                values = _job_values(record, url, external_id, dedupe_hash)
+                if existing is None:
+                    session.add(Job(user_id=task.user_id, site=task.site, **values, crawled_at=now))
+                else:
+                    for key, value in values.items():
+                        setattr(existing, key, value)
+                    existing.crawled_at = now
+                    existing.updated_at = now
+                inserted_or_updated += 1
+            task.checkpoint = _bounded_json(checkpoint)
+            progress = dict(task.progress or {})
+            progress["pages_completed"] = int(progress.get("pages_completed", 0)) + 1
+            progress["current_page"] = page_number
+            task.progress = progress
+            stats = dict(task.stats or {})
+            stats["jobs_saved"] = int(stats.get("jobs_saved", 0)) + inserted_or_updated
+            task.stats = stats
+            task.updated_at = now
+            task.lease_until = now + timedelta(seconds=self.lease_seconds)
+            self._append_event(
+                session,
+                task_id,
+                "progress",
+                "Crawl page committed.",
+                {"page": page_number, "jobs": inserted_or_updated, "progress": _bounded_json(progress), "stats": _bounded_json(stats)},
+            )
+            session.commit()
+            return inserted_or_updated
+
+    def finish_task(self, task_id: int, worker_id: str, status: str, *, error_code: str | None = None, error_message: str | None = None) -> bool:
+        if status not in _TERMINAL:
+            raise ValueError("Invalid terminal status.")
+        now = _now()
+        with self._session() as session:
+            task = session.get(CrawlTask, task_id)
+            if task is None or task.worker_id != worker_id:
+                return False
+            if task.status in {"paused", "cancelled"}:
+                task.worker_id = None
+                task.lease_until = None
+                task.updated_at = now
+                session.commit()
+                return False
+            if task.status != "running":
+                return False
+            task.status = status
+            task.error_code = error_code
+            task.error_message = error_message
+            task.finished_at = now
+            task.updated_at = now
+            task.worker_id = None
+            task.lease_until = None
+            self._append_event(session, task_id, status, error_message or f"Crawl {status}.")
+            session.commit()
+            return True
+
+    def stop_at_boundary(self, task_id: int, worker_id: str) -> str | None:
+        with self._session() as session:
+            task = session.get(CrawlTask, task_id)
+            if task is None or task.worker_id != worker_id:
+                return "lost"
+            if task.status in {"paused", "cancelled"}:
+                task.worker_id = None
+                task.lease_until = None
+                task.updated_at = _now()
+                session.commit()
+                return task.status
+            if task.status != "running":
+                return "lost"
+            return None
+
+    def _append_event(self, session: Session, task_id: int, kind: str, message: str, payload: dict[str, Any] | None = None) -> CrawlTaskEvent:
+        current = session.exec(
+            select(func.max(CrawlTaskEvent.sequence)).where(CrawlTaskEvent.task_id == task_id)
+        ).one()
+        event = CrawlTaskEvent(
+            task_id=task_id,
+            sequence=(current or 0) + 1,
+            kind=kind,
+            message=message[:240],
+            payload=_bounded_json(payload or {}),
+        )
+        session.add(event)
+        return event
+
+
+def _bounded_text(value: Any, limit: int) -> str:
+    if value is None:
+        return ""
+    return " ".join(str(value).split())[:limit]
+
+
+def _canonical_url(value: Any) -> str:
+    from urllib.parse import urlsplit, urlunsplit
+
+    try:
+        parsed = urlsplit(str(value))
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            return ""
+        return urlunsplit((parsed.scheme.lower(), parsed.netloc.lower(), parsed.path.rstrip("/") or "/", "", ""))
+    except (TypeError, ValueError):
+        return ""
+
+
+def _safe_value(value: Any, depth: int = 0) -> Any:
+    if depth > _RAW_MAX_DEPTH:
+        return None
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    if isinstance(value, str):
+        text = _bounded_text(value, 2000)
+        if re.search(r"<\s*/?\s*[a-zA-Z][^>]*>", text):
+            return None
+        return text
+    if isinstance(value, dict):
+        clean: dict[str, Any] = {}
+        for key, item in list(value.items())[:_RAW_MAX_ITEMS]:
+            key_text = _bounded_text(key, 80)
+            if not key_text or _SENSITIVE_KEY.search(key_text):
+                continue
+            clean[key_text] = _safe_value(item, depth + 1)
+        return clean
+    if isinstance(value, (list, tuple)):
+        return [_safe_value(item, depth + 1) for item in list(value)[:_RAW_MAX_ITEMS]]
+    return _bounded_text(value, 200)
+
+
+def _bounded_json(value: Any) -> Any:
+    safe = _safe_value(value)
+    try:
+        serialized = json.dumps(safe, ensure_ascii=False, separators=(",", ":"))
+    except (TypeError, ValueError):
+        return {}
+    if len(serialized.encode("utf-8")) <= _RAW_MAX_BYTES:
+        return safe
+    return {"truncated": True}
+
+
+def _job_values(record: JobRecord, url: str, external_id: str | None, dedupe_hash: str | None) -> dict[str, Any]:
+    return {
+        "external_id": external_id,
+        "url": url,
+        "title": _bounded_text(record.title, 200),
+        "company": _bounded_text(record.company, 200),
+        "company_info": _bounded_text(record.company_info, 2000) or None,
+        "city": _bounded_text(record.city, 120) or None,
+        "salary_text": _bounded_text(record.salary_text, 200) or None,
+        "salary_min": record.salary_min,
+        "salary_max": record.salary_max,
+        "salary_unit": _bounded_text(record.salary_unit, 40) or None,
+        "experience_text": _bounded_text(record.experience_text, 200) or None,
+        "exp_level": _bounded_text(record.exp_level, 40) or None,
+        "degree_text": _bounded_text(record.degree_text, 200) or None,
+        "degree_level": _bounded_text(record.degree_level, 40) or None,
+        "tags": [_bounded_text(tag, 80) for tag in record.tags[:30]],
+        "jd": _bounded_text(record.jd, 12000) or None,
+        "raw": _bounded_json(record.raw),
+        "source": _bounded_text(record.source, 80) or None,
+        "dedupe_hash": dedupe_hash,
+        "updated_at": _now(),
+    }

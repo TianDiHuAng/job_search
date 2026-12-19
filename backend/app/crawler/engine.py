@@ -1,0 +1,187 @@
+"""Leased crawler engine with page-boundary pause and resume semantics."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from app.crawler.adapters.base import AdapterError, SiteAdapter
+from app.crawler.adapters.boss import MAX_CARDS_PER_PAGE
+from app.crawler.repository import CrawlRepository
+from app.crawler.types import Checkpoint, CrawlParams
+
+_ERROR_MESSAGES = {
+    "BOSS_PAGE_ERROR": "The site page could not be read safely.",
+    "BOSS_SELECTOR_MISSING": "The site page is missing required job fields.",
+    "BOSS_RESULT_LIMIT": "The site page contains too many job cards.",
+    "RESULT_LIMIT": "The site page contains too many job cards.",
+    "SESSION_UNAVAILABLE": "The site session is unavailable.",
+    "ADAPTER_ERROR": "The site adapter failed safely.",
+}
+
+
+class CrawlEngine:
+    def __init__(
+        self,
+        repository: CrawlRepository,
+        browser_provider: Any,
+        adapters: dict[str, SiteAdapter],
+        *,
+        poll_interval: float = 1.0,
+    ) -> None:
+        self.repository = repository
+        self.browser_provider = browser_provider
+        self.adapters = adapters
+        self.poll_interval = max(0.05, poll_interval)
+
+    def claim_next_task(self, worker_id: str):
+        return self.repository.claim_next_task(worker_id)
+
+    def pause_task(self, task_id: int) -> bool:
+        return self.repository.pause_task(task_id)
+
+    def resume_task(self, task_id: int) -> bool:
+        return self.repository.resume_task(task_id)
+
+    def cancel_task(self, task_id: int) -> bool:
+        return self.repository.cancel_task(task_id)
+
+    async def run_once(self, task_id: int, worker_id: str) -> None:
+        task = self.repository.get_task(task_id)
+        if task is None or task.status != "running" or task.worker_id != worker_id:
+            return
+        adapter = self.adapters.get(task.site)
+        if adapter is None:
+            self.repository.finish_task(
+                task_id, worker_id, "failed", error_code="ADAPTER_ERROR",
+                error_message=_ERROR_MESSAGES["ADAPTER_ERROR"],
+            )
+            return
+        try:
+            session = self._site_session(task.user_id, task.site)
+            if session is None or session.status != "ready" or not session.storage_ref:
+                raise AdapterError("SESSION_UNAVAILABLE", "session unavailable")
+            context = await self.browser_provider.get_context(
+                str(task.user_id), task.site, session.storage_ref
+            )
+        except Exception:
+            self.repository.finish_task(
+                task_id, worker_id, "failed", error_code="SESSION_UNAVAILABLE",
+                error_message=_ERROR_MESSAGES["SESSION_UNAVAILABLE"],
+            )
+            return
+
+        params = _params(task.params)
+        checkpoint = _checkpoint(task.checkpoint)
+        try:
+            while True:
+                boundary = self.repository.stop_at_boundary(task_id, worker_id)
+                if boundary is not None:
+                    return
+                if not self.repository.renew_lease(task_id, worker_id):
+                    return
+                page_number = checkpoint.page
+                search_page = await adapter.search(context, params, checkpoint)
+                cards = list(search_page.jobs)
+                if len(cards) > MAX_CARDS_PER_PAGE:
+                    self.repository.finish_task(
+                        task_id, worker_id, "failed", error_code="RESULT_LIMIT",
+                        error_message=_ERROR_MESSAGES["RESULT_LIMIT"],
+                    )
+                    return
+                records = []
+                for card in cards:
+                    detail = await adapter.fetch_detail(context, card)
+                    records.append(adapter.normalize(card, detail))
+                next_checkpoint = search_page.checkpoint or Checkpoint(page=page_number + 1)
+                self.repository.commit_page(
+                    task_id,
+                    worker_id,
+                    records,
+                    _checkpoint_dict(next_checkpoint),
+                    page_number=page_number,
+                )
+                boundary = self.repository.stop_at_boundary(task_id, worker_id)
+                if boundary is not None:
+                    return
+                if not search_page.has_more or page_number >= params.max_pages:
+                    self.repository.finish_task(task_id, worker_id, "completed")
+                    return
+                checkpoint = next_checkpoint
+        except AdapterError as exc:
+            code = exc.code if exc.code in _ERROR_MESSAGES else "ADAPTER_ERROR"
+            self.repository.finish_task(
+                task_id,
+                worker_id,
+                "failed",
+                error_code=code,
+                error_message=_ERROR_MESSAGES[code],
+            )
+        except Exception:
+            self.repository.finish_task(
+                task_id,
+                worker_id,
+                "failed",
+                error_code="ADAPTER_ERROR",
+                error_message=_ERROR_MESSAGES["ADAPTER_ERROR"],
+            )
+
+    async def run_forever(self, worker_id: str | None = None) -> None:
+        import os
+        import uuid
+
+        worker_id = worker_id or f"{os.getenv('HOSTNAME', 'worker')}-{uuid.uuid4().hex[:12]}"
+        while True:
+            task = self.claim_next_task(worker_id)
+            if task is None:
+                await asyncio.sleep(self.poll_interval)
+                continue
+            await self.run_once(task.id, worker_id)
+
+    def _site_session(self, user_id: int, site: str):
+        from app.models import SiteSession
+        from sqlmodel import select
+
+        with self.repository._session() as session:
+            return session.exec(
+                select(SiteSession).where(
+                    SiteSession.user_id == user_id,
+                    SiteSession.site == site,
+                )
+            ).first()
+
+
+def _params(value: dict[str, Any] | None) -> CrawlParams:
+    value = value or {}
+    try:
+        max_pages = max(1, min(1000, int(value.get("max_pages", 1))))
+    except (TypeError, ValueError):
+        max_pages = 1
+    keywords = value.get("keywords", [])
+    cities = value.get("cities", [])
+    return CrawlParams(
+        keywords=[str(item)[:200] for item in keywords[:20] if isinstance(item, str)],
+        cities=[str(item)[:200] for item in cities[:20] if isinstance(item, str)],
+        max_pages=max_pages,
+        filters=value.get("filters", {}) if isinstance(value.get("filters", {}), dict) else {},
+    )
+
+
+def _checkpoint(value: dict[str, Any] | None) -> Checkpoint:
+    value = value or {}
+    try:
+        page = max(1, int(value.get("page", 1)))
+    except (TypeError, ValueError):
+        page = 1
+    cursor = value.get("cursor")
+    data = value.get("data", {})
+    return Checkpoint(page=page, cursor=str(cursor)[:500] if cursor is not None else None, data=data if isinstance(data, dict) else {})
+
+
+def _checkpoint_dict(checkpoint: Checkpoint) -> dict[str, Any]:
+    result: dict[str, Any] = {"page": max(1, int(checkpoint.page or 1))}
+    if checkpoint.cursor is not None:
+        result["cursor"] = str(checkpoint.cursor)[:500]
+    if checkpoint.data:
+        result["data"] = checkpoint.data
+    return result
