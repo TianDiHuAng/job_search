@@ -60,6 +60,58 @@ const TASK = {
 
 const EMPTY_PAGE = { items: [], total: 0, limit: 10, offset: 0 };
 
+function makeJob(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 1,
+    site: "boss",
+    external_id: "a1",
+    url: "https://example.com/job/1",
+    title: "Python Engineer",
+    company: "Acme",
+    company_info: null,
+    city: "上海",
+    salary_text: "20k-30k",
+    salary_min: null,
+    salary_max: null,
+    salary_unit: null,
+    experience_text: "3-5年",
+    exp_level: null,
+    degree_text: "本科",
+    degree_level: null,
+    tags: ["后端"],
+    jd: null,
+    source: null,
+    crawled_at: "2026-01-01T00:00:00Z",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+function pageWithJobs(items: unknown[]) {
+  return { items, total: items.length, limit: 10, offset: 0 };
+}
+
+function reportFor(jobId: number, overrides: Record<string, unknown> = {}) {
+  return {
+    id: 100 + jobId,
+    job_id: jobId,
+    resume_id: 1,
+    score: 60,
+    verdict: "fair",
+    dimensions: {},
+    matched_skills: [],
+    missing_skills: [],
+    reasons: [],
+    gaps: [],
+    engine: "rules",
+    model: null,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
 let container: HTMLDivElement;
 let root: Root;
 
@@ -69,6 +121,8 @@ interface ApiSetup {
   tasks?: unknown[];
   jobsPage?: unknown;
   taskById?: Record<number, unknown>;
+  matchesPage?: unknown | (() => unknown);
+  jobMatchById?: Record<number, unknown>;
 }
 
 function installApi(setup: ApiSetup = {}): void {
@@ -88,6 +142,23 @@ function installApi(setup: ApiSetup = {}): void {
     }
     if (url === "/jobs" || url.startsWith("/jobs?")) {
       return { data: setup.jobsPage ?? EMPTY_PAGE };
+    }
+    if (url === "/matches") {
+      const page =
+        typeof setup.matchesPage === "function"
+          ? (setup.matchesPage as () => unknown)()
+          : setup.matchesPage ?? { items: [], total: 0, limit: 100, offset: 0 };
+      return { data: page };
+    }
+    if (url.startsWith("/jobs/") && url.endsWith("/match")) {
+      const id = Number(url.split("/")[2]);
+      const report = setup.jobMatchById?.[id];
+      if (report) {
+        return { data: report };
+      }
+      return Promise.reject({
+        response: { status: 404, data: { detail: "Match report not found." } },
+      });
     }
     return { data: {} };
   });
@@ -359,4 +430,157 @@ test("falls back to polling the task when the stream fails", async () => {
   expect(mocks.fetch).toHaveBeenCalled();
   expect(mocks.get.mock.calls.some(([url]) => url === "/crawl-tasks/3")).toBe(true);
   expect(container.textContent).toContain("已完成");
+});
+
+// ---------------------------------------------------------------------------
+// M4 matching UI
+// ---------------------------------------------------------------------------
+
+test("renders a score/verdict badge from an existing match report", async () => {
+  installApi({
+    jobsPage: pageWithJobs([makeJob({ id: 1 })]),
+    matchesPage: {
+      items: [reportFor(1, { score: 82, verdict: "strong" })],
+      total: 1,
+      limit: 100,
+      offset: 0,
+    },
+  });
+
+  await renderPage();
+
+  expect(container.querySelector('[data-testid="match-badge-1"]')).not.toBeNull();
+  expect(container.textContent).toContain("匹配度 82");
+  expect(container.textContent).toContain("强匹配");
+});
+
+test("runs a single match and creates the badge", async () => {
+  installApi({ jobsPage: pageWithJobs([makeJob({ id: 1 })]) });
+  mocks.post.mockImplementation(async (url: string) => {
+    if (url === "/jobs/1/match") {
+      return { data: reportFor(1, { score: 75, verdict: "good" }) };
+    }
+    return { data: {} };
+  });
+
+  await renderPage();
+  expect(container.querySelector('[data-testid="match-badge-1"]')).toBeNull();
+
+  await act(async () => {
+    button("匹配").click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(mocks.post).toHaveBeenCalledWith(
+    "/jobs/1/match",
+    expect.objectContaining({ use_llm: false }),
+  );
+  expect(container.querySelector('[data-testid="match-badge-1"]')).not.toBeNull();
+  expect(container.textContent).toContain("匹配度 75");
+  expect(container.textContent).toContain("较匹配");
+});
+
+test("shows the match detail panel with dimensions, skills, reasons and gaps", async () => {
+  installApi({
+    jobsPage: pageWithJobs([makeJob({ id: 1 })]),
+    matchesPage: {
+      items: [
+        reportFor(1, {
+          score: 82,
+          verdict: "strong",
+          dimensions: {
+            skills: { score: 90, weight: 0.35, detail: "技能高度重合" },
+            salary: { score: null, weight: 0.15, detail: "缺少薪资信息" },
+          },
+          matched_skills: ["Python", "FastAPI"],
+          missing_skills: ["Kubernetes"],
+          reasons: ["技能匹配良好"],
+          gaps: ["缺少容器经验"],
+        }),
+      ],
+      total: 1,
+      limit: 100,
+      offset: 0,
+    },
+  });
+
+  await renderPage();
+
+  await act(async () => {
+    button("详情").click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  const panel = container.querySelector('[data-testid="match-detail"]');
+  expect(panel).not.toBeNull();
+  const text = panel!.textContent ?? "";
+  expect(text).toContain("技能");
+  expect(text).toContain("90");
+  expect(text).toContain("技能高度重合");
+  expect(text).toContain("未评估");
+  expect(text).toContain("Python");
+  expect(text).toContain("FastAPI");
+  expect(text).toContain("Kubernetes");
+  expect(text).toContain("技能匹配良好");
+  expect(text).toContain("缺少容器经验");
+});
+
+test("runs a bounded batch match and refreshes badges", async () => {
+  let matches: unknown[] = [];
+  installApi({
+    jobsPage: pageWithJobs([makeJob({ id: 1 }), makeJob({ id: 2 })]),
+    matchesPage: () => ({
+      items: matches,
+      total: matches.length,
+      limit: 100,
+      offset: 0,
+    }),
+  });
+  mocks.post.mockImplementation(async (url: string) => {
+    if (url === "/match/batch") {
+      matches = [
+        reportFor(1, { score: 70, verdict: "good" }),
+        reportFor(2, { score: 55, verdict: "fair" }),
+      ];
+      return { data: { matched: 2, skipped: 0, report_ids: [51, 52] } };
+    }
+    return { data: {} };
+  });
+
+  await renderPage();
+  expect(container.querySelector('[data-testid="match-badge-1"]')).toBeNull();
+
+  await act(async () => {
+    button("批量匹配").click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(mocks.post).toHaveBeenCalledWith(
+    "/match/batch",
+    expect.objectContaining({ job_ids: [1, 2] }),
+  );
+  expect(container.querySelector('[data-testid="match-badge-1"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="match-badge-2"]')).not.toBeNull();
+  const matchesCalls = mocks.get.mock.calls.filter(([url]) => url === "/matches").length;
+  expect(matchesCalls).toBeGreaterThanOrEqual(2);
+});
+
+test("shows a safe message when a match request fails", async () => {
+  installApi({ jobsPage: pageWithJobs([makeJob({ id: 1 })]) });
+  mocks.post.mockRejectedValue(new Error("network boom"));
+
+  await renderPage();
+
+  await act(async () => {
+    button("匹配").click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(container.textContent).toContain("匹配失败，请稍后重试。");
+  expect(container.querySelector('[data-testid="match-badge-1"]')).toBeNull();
+  expect(container.querySelector("img")).toBeNull();
 });

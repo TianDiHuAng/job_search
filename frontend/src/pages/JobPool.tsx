@@ -34,6 +34,12 @@ import {
   type SiteSession,
   type TaskStatus,
 } from "../api/crawler";
+import {
+  batchMatch,
+  listMatches,
+  matchJob,
+  type MatchReport,
+} from "../api/matching";
 
 const SITE = "boss";
 const SITE_LABEL = "Boss 直聘";
@@ -53,6 +59,22 @@ const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   completed: "已完成",
   failed: "失败",
   cancelled: "已取消",
+};
+
+const VERDICT_LABELS: Record<string, string> = {
+  strong: "强匹配",
+  good: "较匹配",
+  fair: "一般匹配",
+  weak: "匹配较弱",
+};
+
+const DIMENSION_LABELS: Record<string, string> = {
+  skills: "技能",
+  experience: "经验",
+  education: "学历",
+  salary: "薪资",
+  location: "地点",
+  remote: "远程",
 };
 
 const TERMINAL: ReadonlySet<TaskStatus> = new Set<TaskStatus>([
@@ -114,6 +136,100 @@ function jobSalary(job: Job): string {
   return "面议";
 }
 
+/** Safely read one dimension value without trusting its shape. */
+function asDimension(value: unknown): { score: number | null; detail: string } {
+  if (typeof value === "object" && value !== null) {
+    const record = value as { score?: unknown; detail?: unknown };
+    const score =
+      typeof record.score === "number" && Number.isFinite(record.score)
+        ? record.score
+        : null;
+    const detail = typeof record.detail === "string" ? record.detail : "";
+    return { score, detail };
+  }
+  return { score: null, detail: "" };
+}
+
+function verdictLabel(verdict: string): string {
+  return VERDICT_LABELS[verdict] ?? verdict;
+}
+
+function verdictClass(verdict: string): string {
+  switch (verdict) {
+    case "strong":
+      return "bg-emerald-100 text-emerald-800";
+    case "good":
+      return "bg-sky-100 text-sky-800";
+    case "fair":
+      return "bg-amber-100 text-amber-800";
+    case "weak":
+      return "bg-slate-200 text-slate-700";
+    default:
+      return "bg-slate-100 text-slate-700";
+  }
+}
+
+/** Keep the newest report when a job has reports for more than one resume. */
+function isNewerReport(candidate: MatchReport, current: MatchReport): boolean {
+  if (candidate.updated_at && current.updated_at) {
+    if (candidate.updated_at !== current.updated_at) {
+      return candidate.updated_at > current.updated_at;
+    }
+  }
+  return candidate.id > current.id;
+}
+
+/** Read-only match detail panel; every value is rendered as escaped text. */
+function MatchDetailPanel({ report }: { report: MatchReport }) {
+  const dimensionEntries = Object.entries(report.dimensions ?? {});
+  const sections: { label: string; items: string[] }[] = [
+    { label: "匹配技能", items: report.matched_skills ?? [] },
+    { label: "缺失技能", items: report.missing_skills ?? [] },
+    { label: "推荐理由", items: report.reasons ?? [] },
+    { label: "待补齐差距", items: report.gaps ?? [] },
+  ];
+  return (
+    <div
+      data-testid="match-detail"
+      className="mt-3 space-y-3 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700"
+    >
+      <p>
+        综合匹配度：{report.score}（{verdictLabel(report.verdict)}）· 引擎：
+        {report.engine}
+      </p>
+      {dimensionEntries.length > 0 ? (
+        <div>
+          <h3 className="font-medium text-slate-900">维度</h3>
+          <ul className="mt-1 space-y-0.5">
+            {dimensionEntries.map(([key, raw]) => {
+              const dim = asDimension(raw);
+              return (
+                <li key={key}>
+                  {DIMENSION_LABELS[key] ?? key}：
+                  {dim.score == null ? "未评估" : `${dim.score}`}
+                  {dim.detail ? ` — ${dim.detail}` : ""}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+      {sections.map((section) =>
+        section.items.length > 0 ? (
+          <div key={section.label}>
+            <h3 className="font-medium text-slate-900">{section.label}</h3>
+            <ul className="mt-1 list-disc pl-5">
+              {section.items.map((item, index) => (
+                <li key={`${section.label}-${index}`}>{item}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null,
+      )}
+    </div>
+  );
+}
+
 export default function JobPool() {
   const [sessions, setSessions] = useState<SiteSession[] | null>(null);
   const [loginFlow, setLoginFlow] = useState<LoginFlow | null>(null);
@@ -143,10 +259,33 @@ export default function JobPool() {
   const [filterCompany, setFilterCompany] = useState("");
   const [filterLocation, setFilterLocation] = useState("");
 
+  // M4 matching: latest report per job id, per-job busy flags, and UI state.
+  const [matches, setMatches] = useState<Record<number, MatchReport>>({});
+  const [matchBusy, setMatchBusy] = useState<Record<number, boolean>>({});
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [useLlm, setUseLlm] = useState(false);
+  const [detailJobId, setDetailJobId] = useState<number | null>(null);
+
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const streamAbort = useRef<AbortController | null>(null);
+
+  const refreshMatches = useCallback(async () => {
+    try {
+      const page = await listMatches({ limit: 100 });
+      const next: Record<number, MatchReport> = {};
+      for (const report of page.items) {
+        const existing = next[report.job_id];
+        if (!existing || isNewerReport(report, existing)) {
+          next[report.job_id] = report;
+        }
+      }
+      setMatches(next);
+    } catch {
+      // Badge refresh is non-fatal; keep any previously loaded badges.
+    }
+  }, []);
 
   const loadJobs = useCallback(
     async (nextOffset: number) => {
@@ -162,13 +301,14 @@ export default function JobPool() {
         });
         setJobsPage(page);
         setOffset(nextOffset);
+        void refreshMatches();
       } catch {
         setError("岗位列表加载失败，请刷新重试。");
       } finally {
         setJobsLoading(false);
       }
     },
-    [filterSite, filterTitle, filterCompany, filterLocation],
+    [filterSite, filterTitle, filterCompany, filterLocation, refreshMatches],
   );
 
   const applyPreference = useCallback((pref: JobPreference) => {
@@ -319,6 +459,48 @@ export default function JobPool() {
       setError(errorMessage(reason, "爬取任务创建失败，请确认会话已就绪后重试。"));
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function handleMatch(job: Job) {
+    setMatchBusy((prev) => ({ ...prev, [job.id]: true }));
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const report = await matchJob(job.id, { use_llm: useLlm });
+      setMatches((prev) => ({ ...prev, [job.id]: report }));
+      setDetailJobId(job.id);
+      setStatusMessage("匹配完成。");
+    } catch (reason) {
+      setError(errorMessage(reason, "匹配失败，请稍后重试。"));
+    } finally {
+      setMatchBusy((prev) => ({ ...prev, [job.id]: false }));
+    }
+  }
+
+  function toggleDetail(jobId: number) {
+    setDetailJobId((prev) => (prev === jobId ? null : jobId));
+  }
+
+  async function handleBatchMatch() {
+    const jobs = jobsPage?.items ?? [];
+    if (jobs.length === 0) return;
+    setBatchBusy(true);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const result = await batchMatch({
+        job_ids: jobs.slice(0, 50).map((job) => job.id),
+        use_llm: useLlm,
+      });
+      await refreshMatches();
+      setStatusMessage(
+        `批量匹配完成：匹配 ${result.matched} 个，跳过 ${result.skipped} 个。`,
+      );
+    } catch (reason) {
+      setError(errorMessage(reason, "批量匹配失败，请稍后重试。"));
+    } finally {
+      setBatchBusy(false);
     }
   }
 
@@ -637,7 +819,26 @@ export default function JobPool() {
         <section className="rounded-xl border border-slate-200 bg-white p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-base font-semibold text-slate-900">岗位列表</h2>
-            <span className="text-sm text-slate-500">共 {total} 个岗位</span>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2 text-sm text-slate-700">
+                <input
+                  aria-label="使用 LLM 增强"
+                  type="checkbox"
+                  checked={useLlm}
+                  onChange={(event) => setUseLlm(event.target.checked)}
+                />
+                使用 LLM 增强
+              </label>
+              <button
+                type="button"
+                onClick={() => void handleBatchMatch()}
+                disabled={batchBusy || !jobsPage || jobsPage.items.length === 0}
+                className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-60"
+              >
+                {batchBusy ? "批量匹配中…" : "批量匹配"}
+              </button>
+              <span className="text-sm text-slate-500">共 {total} 个岗位</span>
+            </div>
           </div>
 
           <form className="mt-4 grid gap-3 sm:grid-cols-5" onSubmit={handleFilterSubmit}>
@@ -689,32 +890,67 @@ export default function JobPool() {
             </div>
           ) : (
             <ul className="mt-4 space-y-3">
-              {jobsPage.items.map((job) => (
-                <li key={job.id} className="rounded-lg border border-slate-200 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium text-slate-900">{job.title}</span>
-                    <span className="text-sm text-emerald-700">{jobSalary(job)}</span>
-                  </div>
-                  <p className="mt-1 text-sm text-slate-600">
-                    {job.company}
-                    {job.city ? ` · ${job.city}` : ""}
-                    {job.experience_text ? ` · ${job.experience_text}` : ""}
-                    {job.degree_text ? ` · ${job.degree_text}` : ""}
-                  </p>
-                  {job.tags.length > 0 ? (
-                    <p className="mt-2 flex flex-wrap gap-2">
-                      {job.tags.map((tag, index) => (
-                        <span
-                          key={`${job.id}-tag-${index}`}
-                          className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600"
-                        >
-                          {tag}
-                        </span>
-                      ))}
+              {jobsPage.items.map((job) => {
+                const report = matches[job.id];
+                return (
+                  <li key={job.id} className="rounded-lg border border-slate-200 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-medium text-slate-900">{job.title}</span>
+                      <span className="text-sm text-emerald-700">{jobSalary(job)}</span>
+                    </div>
+                    <p className="mt-1 text-sm text-slate-600">
+                      {job.company}
+                      {job.city ? ` · ${job.city}` : ""}
+                      {job.experience_text ? ` · ${job.experience_text}` : ""}
+                      {job.degree_text ? ` · ${job.degree_text}` : ""}
                     </p>
-                  ) : null}
-                </li>
-              ))}
+                    {job.tags.length > 0 ? (
+                      <p className="mt-2 flex flex-wrap gap-2">
+                        {job.tags.map((tag, index) => (
+                          <span
+                            key={`${job.id}-tag-${index}`}
+                            className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600"
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </p>
+                    ) : null}
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      {report ? (
+                        <span
+                          data-testid={`match-badge-${job.id}`}
+                          className={`rounded px-2 py-0.5 text-xs font-medium ${verdictClass(
+                            report.verdict,
+                          )}`}
+                        >
+                          匹配度 {report.score} · {verdictLabel(report.verdict)}
+                        </span>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => void handleMatch(job)}
+                        disabled={Boolean(matchBusy[job.id])}
+                        className="rounded-md border border-slate-300 px-3 py-1 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                      >
+                        {matchBusy[job.id] ? "匹配中…" : "匹配"}
+                      </button>
+                      {report ? (
+                        <button
+                          type="button"
+                          onClick={() => toggleDetail(job.id)}
+                          className="rounded-md border border-slate-300 px-3 py-1 text-xs text-slate-700 hover:bg-slate-50"
+                        >
+                          详情
+                        </button>
+                      ) : null}
+                    </div>
+                    {report && detailJobId === job.id ? (
+                      <MatchDetailPanel report={report} />
+                    ) : null}
+                  </li>
+                );
+              })}
             </ul>
           )}
 
