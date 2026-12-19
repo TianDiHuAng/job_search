@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import JSON, Column
+from sqlalchemy import CheckConstraint, JSON, Column, Index, UniqueConstraint, text
 from sqlmodel import Field
 
 from app.db import Base
@@ -66,4 +66,130 @@ class ResumeVersion(Base, table=True):
     resume_id: int = Field(foreign_key="resumes.id", index=True)
     data: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
     label: str | None = Field(default=None)
+    created_at: datetime = Field(default_factory=_utcnow)
+
+
+class SiteSession(Base, table=True):
+    """Opaque per-user browser session reference for a crawler site."""
+
+    __tablename__ = "site_sessions"
+    __table_args__ = (UniqueConstraint("user_id", "site", name="uq_site_session_user_site"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="users.id", index=True)
+    site: str = Field(index=True)
+    status: str = Field(default="needs_login", index=True)
+    storage_ref: str | None = Field(default=None)
+    last_error: str | None = Field(default=None)
+    created_at: datetime = Field(default_factory=_utcnow)
+    updated_at: datetime = Field(default_factory=_utcnow)
+
+
+class JobPreference(Base, table=True):
+    """A user's reusable job search preferences."""
+
+    __tablename__ = "job_preferences"
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="users.id", unique=True, index=True)
+    target_roles: list[str] = Field(
+        default_factory=list, sa_column=Column(JSON, nullable=False)
+    )
+    cities: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    salary_min: int | None = Field(default=None)
+    salary_max: int | None = Field(default=None)
+    job_type: str | None = Field(default=None)
+    experience_level: str | None = Field(default=None)
+    degree: str | None = Field(default=None)
+    remote_ok: bool = Field(default=False)
+    updated_at: datetime = Field(default_factory=_utcnow)
+
+
+class Job(Base, table=True):
+    """A normalized job posting isolated to its owning user."""
+
+    __tablename__ = "jobs"
+    __table_args__ = (
+        UniqueConstraint("user_id", "site", "external_id", name="uq_job_user_site_external"),
+        Index("ix_jobs_user_dedupe_hash", "user_id", "dedupe_hash"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="users.id", index=True)
+    site: str = Field(index=True)
+    external_id: str | None = Field(default=None, index=True)
+    url: str
+    title: str = Field(index=True)
+    company: str = Field(index=True)
+    company_info: str | None = Field(default=None)
+    city: str | None = Field(default=None, index=True)
+    salary_text: str | None = Field(default=None)
+    salary_min: int | None = Field(default=None)
+    salary_max: int | None = Field(default=None)
+    salary_unit: str | None = Field(default=None)
+    experience_text: str | None = Field(default=None)
+    exp_level: str | None = Field(default=None, index=True)
+    degree_text: str | None = Field(default=None)
+    degree_level: str | None = Field(default=None, index=True)
+    tags: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    jd: str | None = Field(default=None)
+    raw: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    source: str | None = Field(default=None)
+    dedupe_hash: str | None = Field(default=None, index=True)
+    crawled_at: datetime = Field(default_factory=_utcnow)
+    created_at: datetime = Field(default_factory=_utcnow)
+    updated_at: datetime = Field(default_factory=_utcnow)
+
+
+class CrawlTask(Base, table=True):
+    """A persisted crawl request and its resumable worker state."""
+
+    __tablename__ = "crawl_tasks"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'running', 'paused', 'completed', 'failed', 'cancelled')",
+            name="ck_crawl_task_status",
+        ),
+        Index(
+            "uq_crawl_task_active_user_site",
+            "user_id",
+            "site",
+            unique=True,
+            sqlite_where=text("status IN ('queued', 'running')"),
+            postgresql_where=text("status IN ('queued', 'running')"),
+        ),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="users.id", index=True)
+    site: str = Field(index=True)
+    status: str = Field(default="queued", index=True)
+    params: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    checkpoint: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    progress: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    stats: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    worker_id: str | None = Field(default=None)
+    lease_until: datetime | None = Field(default=None)
+    error_code: str | None = Field(default=None)
+    error_message: str | None = Field(default=None)
+    started_at: datetime | None = Field(default=None)
+    finished_at: datetime | None = Field(default=None)
+    created_at: datetime = Field(default_factory=_utcnow)
+    updated_at: datetime = Field(default_factory=_utcnow)
+
+
+class CrawlTaskEvent(Base, table=True):
+    """An ordered event associated with a crawl task."""
+
+    __tablename__ = "crawl_task_events"
+    __table_args__ = (
+        UniqueConstraint("task_id", "sequence", name="uq_crawl_event_task_sequence"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    task_id: int = Field(foreign_key="crawl_tasks.id", index=True)
+    sequence: int = Field(index=True)
+    kind: str = Field(index=True)
+    message: str
+    payload: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
     created_at: datetime = Field(default_factory=_utcnow)
