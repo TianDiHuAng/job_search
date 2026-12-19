@@ -1,6 +1,7 @@
 import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 
 import { useAuth } from "./auth/AuthContext";
+import Applications from "./pages/Applications";
 import JobPool from "./pages/JobPool";
 import Login from "./pages/Login";
 import PrintResume from "./pages/PrintResume";
@@ -34,6 +35,7 @@ export default function App() {
       <Route element={<ProtectedRoute />}>
         <Route path="/" element={<ResumeList />} />
         <Route path="/jobs" element={<JobPool />} />
+        <Route path="/applications" element={<Applications />} />
         <Route path="/resumes/:id" element={<ResumeEditor />} />
         <Route path="/settings" element={<Settings />} />
       </Route>
