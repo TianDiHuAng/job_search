@@ -52,7 +52,7 @@ class BrowserSessionProvider:
         profile_root: str | Path | None = None,
         *,
         launcher: Any | None = None,
-        login_checker: Callable[[Any], bool | Any] | None = None,
+        login_checker: Callable[[Any, str], bool | Any] | None = None,
     ) -> None:
         root = profile_root or os.getenv("BROWSER_PROFILE_ROOT", "./data/browser-profiles")
         self.profile_root = Path(root).expanduser().resolve()
@@ -147,12 +147,19 @@ class BrowserSessionProvider:
         if flow is None:
             raise BrowserProviderError()
         try:
-            result = self.login_checker(flow.context) if self.login_checker else False
+            result = (
+                self.login_checker(flow.context, flow.site)
+                if self.login_checker
+                else False
+            )
             if inspect.isawaitable(result):
                 result = await result
             flow.state = LoginState.READY if result else LoginState.NEEDS_LOGIN
         except Exception:
-            flow.state = LoginState.NEEDS_LOGIN
+            # A page/read failure is reported as a fixed ERROR state (the poll
+            # endpoint returns a safe message); it is never treated as a
+            # definitive logged-out result.
+            flow.state = LoginState.ERROR
         return LoginFlow(flow_id=flow_id, state=flow.state, site=flow.site)
 
     async def check_readiness(self) -> bool:

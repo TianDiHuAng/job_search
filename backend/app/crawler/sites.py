@@ -20,6 +20,13 @@ class SiteMeta:
     display_name: str
     login_url: str
     allowed_hosts: frozenset[str]
+    # Positive, logged-in-only selectors, kept in sync with each adapter's
+    # ``_AUTH_MARKERS``. The browser-service login checker uses these to decide
+    # READY per site instead of a Boss-only selector.
+    auth_markers: tuple[str, ...]
+    # Path fragment of the site's human login page. While the page URL still
+    # contains this fragment the session is never considered READY.
+    login_path: str
 
 
 # One entry per SiteId. Keys must stay in sync with ``SiteId`` values (pinned by
@@ -29,18 +36,24 @@ SITE_REGISTRY: dict[str, SiteMeta] = {
         display_name="Boss直聘",
         login_url="https://www.zhipin.com/web/user/?ka=header-login",
         allowed_hosts=frozenset({"www.zhipin.com", "zhipin.com"}),
+        auth_markers=(".user-nav .nav-figure", ".user-nav .figure", ".user-info"),
+        login_path="/web/user",
     ),
     SiteId.LEIPIN.value: SiteMeta(
         display_name="猎聘",
         # Actual human login page, kept in sync with the LiepinAdapter constant.
         login_url="https://www.liepin.com/login",
         allowed_hosts=frozenset({"www.liepin.com", "liepin.com"}),
+        auth_markers=(".user-info .user-name", ".user-name", ".header-user-info"),
+        login_path="/login",
     ),
     SiteId.SHIXISENG.value: SiteMeta(
         display_name="实习僧",
         # Actual human login page, kept in sync with the ShixisengAdapter constant.
         login_url="https://www.shixiseng.com/user/login",
         allowed_hosts=frozenset({"www.shixiseng.com", "shixiseng.com"}),
+        auth_markers=(".user-info .user-name", ".user-name", ".header-user-info"),
+        login_path="/user/login",
     ),
 }
 

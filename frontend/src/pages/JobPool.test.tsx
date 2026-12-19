@@ -1003,3 +1003,59 @@ test("keeps the UI safe when switching site cannot load its session", async () =
   // The selector remains usable after a failed refresh.
   expect(maybeButton("实习僧")).toBeTruthy();
 });
+
+test("switching site scopes the job list query to the selected site", async () => {
+  installApi({
+    sessions: SITE_SESSIONS,
+    sessionsBySite: {
+      liepin: [
+        { site: "liepin", status: "needs_login", last_error: null, updated_at: null },
+      ],
+    },
+  });
+
+  await renderPage();
+
+  // Default behavior: the initial /jobs load is unscoped (all sites) because
+  // the manual 岗位站点 filter starts empty.
+  const jobCallsAtMount = mocks.get.mock.calls.filter(([url]) => url === "/jobs");
+  expect(jobCallsAtMount.length).toBeGreaterThan(0);
+  expect(jobCallsAtMount[0][1]?.params?.site).toBeUndefined();
+
+  await act(async () => {
+    maybeButton("猎聘")!.click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  // Switching the crawl site re-queries /jobs scoped to the chosen site.
+  const jobCalls = mocks.get.mock.calls.filter(([url]) => url === "/jobs");
+  const lastJobCall = jobCalls[jobCalls.length - 1];
+  expect(lastJobCall[1]?.params?.site).toBe("liepin");
+
+  // The manual 岗位站点 filter mirrors the selected crawl site.
+  const select = container.querySelector<HTMLSelectElement>(
+    'select[aria-label="岗位站点"]',
+  );
+  expect(select?.value).toBe("liepin");
+});
+
+test("switching site resets the task panel so it never acts on another site's task", async () => {
+  installApi({
+    sessions: SITE_SESSIONS,
+    tasks: [{ ...TASK, id: 31, site: "boss", status: "running" }],
+  });
+
+  await renderPage();
+  // The default (boss) task is shown initially.
+  expect(container.querySelector('[data-testid="task-panel"]')).not.toBeNull();
+
+  await act(async () => {
+    maybeButton("猎聘")!.click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  // Switching to a site with no task clears the old site's task panel.
+  expect(container.querySelector('[data-testid="task-panel"]')).toBeNull();
+});

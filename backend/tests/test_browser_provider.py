@@ -68,7 +68,9 @@ async def test_profiles_are_isolated_by_user_and_site_and_use_headed_browser(tmp
 async def test_login_flow_moves_from_needs_login_to_ready_without_exposing_storage(tmp_path):
     launcher = FakeLauncher()
     provider = BrowserSessionProvider(
-        tmp_path, launcher=launcher, login_checker=lambda context: context.pages[0].ready
+        tmp_path,
+        launcher=launcher,
+        login_checker=lambda context, _site: context.pages[0].ready,
     )
     started = await provider.begin_login("user-1", "boss")
     launcher.contexts[launcher.options[0][0]].pages[0].ready = True
@@ -100,7 +102,7 @@ async def test_injected_authenticated_marker_can_mark_login_ready(tmp_path):
     provider = BrowserSessionProvider(
         tmp_path,
         launcher=launcher,
-        login_checker=lambda context: context.pages[0].authenticated,
+        login_checker=lambda context, _site: context.pages[0].authenticated,
     )
     started = await provider.begin_login("user-1", "boss")
     context = launcher.contexts[launcher.options[0][0]]
@@ -147,7 +149,7 @@ async def test_missing_or_cross_user_flow_returns_fixed_safe_error(tmp_path):
 async def test_context_requires_the_matching_opaque_ref_and_close_keeps_profile(tmp_path):
     launcher = FakeLauncher()
     provider = BrowserSessionProvider(
-        tmp_path, launcher=launcher, login_checker=lambda _context: True
+        tmp_path, launcher=launcher, login_checker=lambda _context, _site: True
     )
     flow = await provider.begin_login("user-1", "boss")
     await provider.get_login_flow("user-1", flow.flow_id)

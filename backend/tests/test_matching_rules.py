@@ -368,11 +368,45 @@ def test_score_match_handles_cjk_tokens():
 
 
 def test_salary_dimension_compares_to_preference():
-    job = _plain_job(tags=["Python"], jd="Python", salary_min=20000, salary_max=30000)
+    job = _plain_job(
+        tags=["Python"],
+        jd="Python",
+        salary_min=20000,
+        salary_max=30000,
+        salary_unit="month",
+    )
     preference = JobPreference(user_id=1, salary_min=20000, salary_max=40000)
     result = score_match(job, {"skills": [{"name": "Python"}]}, preference)
 
     assert result.dimensions["salary"]["score"] is not None
+
+
+@pytest.mark.parametrize("unit", ["day", "hour", "year"])
+def test_salary_dimension_is_neutral_for_non_monthly_units(unit):
+    # Preference salary_min/max are monthly; a daily/hourly/yearly posting must
+    # not be compared as if its numbers were monthly (which would read as ~0).
+    job = _plain_job(
+        tags=["Python"],
+        jd="Python",
+        salary_min=300,
+        salary_max=500,
+        salary_unit=unit,
+    )
+    preference = JobPreference(user_id=1, salary_min=20000, salary_max=40000)
+    result = score_match(job, {"skills": [{"name": "Python"}]}, preference)
+
+    assert result.dimensions["salary"]["score"] is None
+    assert unit in result.dimensions["salary"]["detail"]
+
+
+def test_salary_dimension_is_neutral_when_unit_is_unknown():
+    job = _plain_job(
+        tags=["Python"], jd="Python", salary_min=20000, salary_max=30000
+    )
+    preference = JobPreference(user_id=1, salary_min=20000, salary_max=40000)
+    result = score_match(job, {"skills": [{"name": "Python"}]}, preference)
+
+    assert result.dimensions["salary"]["score"] is None
 
 
 def test_location_dimension_matches_city():

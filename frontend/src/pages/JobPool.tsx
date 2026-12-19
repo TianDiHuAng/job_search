@@ -508,11 +508,13 @@ export default function JobPool() {
   }, []);
 
   const loadJobs = useCallback(
-    async (nextOffset: number) => {
+    async (nextOffset: number, override?: { site?: string }) => {
       setJobsLoading(true);
       try {
+        const siteFilter =
+          override?.site !== undefined ? override.site : filterSite;
         const page = await listJobs({
-          site: filterSite.trim() || undefined,
+          site: siteFilter.trim() || undefined,
           title: filterTitle.trim() || undefined,
           company: filterCompany.trim() || undefined,
           location: filterLocation.trim() || undefined,
@@ -549,8 +551,11 @@ export default function JobPool() {
         if (cancelled) return;
         setSessions(loadedSessions);
         applyPreference(pref);
-        const active = tasks.find((item) => !TERMINAL.has(item.status));
-        setTask(active ?? tasks[0] ?? null);
+        // Only adopt a task belonging to the default (initially selected) site,
+        // so the panel never acts on another site's task.
+        const siteTasks = tasks.filter((item) => item.site === DEFAULT_SITE);
+        const active = siteTasks.find((item) => !TERMINAL.has(item.status));
+        setTask(active ?? siteTasks[0] ?? null);
       })
       .catch(() => {
         if (!cancelled) {
@@ -783,11 +788,20 @@ export default function JobPool() {
 
   function handleSelectSite(nextSite: string) {
     if (nextSite === site) return;
+    streamAbort.current?.abort();
+    setStreaming(false);
+    // Keep the job list scoped to the crawl site: switching site also updates
+    // the manual 岗位站点 filter and reloads /jobs for that site.
+    setFilterSite(nextSite);
     setSite(nextSite);
     setLoginFlow(null);
     setError(null);
     setStatusMessage(null);
+    // Drop the current task immediately so pause/cancel can never act on a
+    // task belonging to a different site.
+    setTask(null);
     void refreshSessions(nextSite);
+    void loadJobs(0, { site: nextSite });
   }
 
   async function handleBeginLogin() {

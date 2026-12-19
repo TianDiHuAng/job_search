@@ -18,14 +18,12 @@ from app.models import SiteSession
 
 from .browser import BrowserSessionProvider
 from .browser_remote import _safe_url
-from .sites import allowed_hosts
+from .sites import SITE_REGISTRY, allowed_hosts
 from .types import LoginFlow, LoginState
 
 _SITE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _MAX_ELEMENTS = 100
 _MAX_TEXT = 12000
-# Positive, logged-in-only Boss markers. Absent/inconclusive => NEEDS_LOGIN.
-_AUTH_MARKERS = (".user-nav .nav-figure", ".user-nav .figure", ".user-info")
 
 
 class _OpenRequest(BaseModel):
@@ -59,26 +57,30 @@ class _LoginPollRequest(BaseModel):
     flow_id: str = Field(min_length=1, max_length=128)
 
 
-async def _default_login_checker(context: Any) -> bool:
-    """Report READY only when the headed page shows a logged-in Boss marker.
+async def _default_login_checker(context: Any, site: str) -> bool:
+    """Report READY only when the headed page shows the selected site's marker.
 
     The human completes the login manually over VNC; this never solves or
-    bypasses a CAPTCHA. Missing or inconclusive markers stay ``NEEDS_LOGIN``.
+    bypasses a CAPTCHA. The checker is site-aware: it reads the per-site auth
+    markers and login path from ``SITE_REGISTRY`` so Liepin/Shixiseng sessions
+    can reach READY too. Missing or inconclusive markers stay ``NEEDS_LOGIN``;
+    a read failure is propagated so the provider reports a fixed ERROR state
+    rather than silently treating the session as logged out.
     """
-    try:
-        pages = getattr(context, "pages", [])
-        page = pages[0] if pages else None
-        if page is None:
-            return False
-        url = str(getattr(page, "url", "") or "")
-        if "/web/user" in url or "/login" in url:
-            return False
-        for selector in _AUTH_MARKERS:
-            if await page.query_selector(selector) is not None:
-                return True
+    meta = SITE_REGISTRY.get(site)
+    if meta is None:
         return False
-    except Exception:
+    pages = getattr(context, "pages", [])
+    page = pages[0] if pages else None
+    if page is None:
         return False
+    url = str(getattr(page, "url", "") or "")
+    if meta.login_path and meta.login_path in url:
+        return False
+    for selector in meta.auth_markers:
+        if await page.query_selector(selector) is not None:
+            return True
+    return False
 
 
 class _RpcContext:
@@ -136,6 +138,12 @@ def create_app(
             raise HTTPException(status_code=404, detail="Browser context unavailable.")
         return result
 
+    def require_known_site(site: str) -> str:
+        """Validate a site against registry membership (not just the shape regex)."""
+        if not _SITE.fullmatch(site) or site not in SITE_REGISTRY:
+            raise HTTPException(status_code=400, detail="Invalid site.")
+        return site
+
     @service_app.get("/live")
     async def liveness() -> dict[str, str]:
         return {"status": "alive"}
@@ -154,8 +162,7 @@ def create_app(
         this authenticated server-to-server endpoint.
         """
         authorize(request)
-        if not _SITE.fullmatch(body.site):
-            raise HTTPException(status_code=400, detail="Invalid site.")
+        require_known_site(body.site)
         try:
             flow = await browser_provider.begin_login(str(body.user_id), body.site)
         except Exception:
@@ -198,8 +205,7 @@ def create_app(
     @service_app.post("/internal/contexts")
     async def open_context(body: _OpenRequest, request: Request) -> dict[str, str]:
         authorize(request)
-        if not _SITE.fullmatch(body.site):
-            raise HTTPException(status_code=400, detail="Invalid site.")
+        require_known_site(body.site)
         factory = get_session_factory()
         try:
             with factory() as db:

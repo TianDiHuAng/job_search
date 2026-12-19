@@ -294,3 +294,76 @@ def test_registry_login_urls_match_adapter_login_constants():
         "shixiseng": shixiseng._LOGIN_URL,
     }
     assert {site: meta.login_url for site, meta in SITE_REGISTRY.items()} == expected
+
+
+# ---------------------------------------------------------------------------
+# C1: per-site auth markers + login path metadata
+# ---------------------------------------------------------------------------
+
+
+def test_registry_entries_expose_site_auth_markers_and_login_path():
+    from urllib.parse import urlsplit
+
+    for site_id, meta in SITE_REGISTRY.items():
+        assert isinstance(meta.auth_markers, tuple), site_id
+        assert meta.auth_markers, site_id
+        assert all(
+            isinstance(selector, str) and selector for selector in meta.auth_markers
+        ), site_id
+        assert isinstance(meta.login_path, str), site_id
+        assert meta.login_path.startswith("/"), site_id
+        # login_path must be a real fragment of the site's login page so the
+        # browser-service checker detects "still on the login page" correctly.
+        assert meta.login_path in urlsplit(meta.login_url).path, site_id
+
+
+def test_registry_auth_markers_match_each_adapter():
+    from app.crawler.adapters import boss, leipin, shixiseng
+
+    modules = {"boss": boss, "liepin": leipin, "shixiseng": shixiseng}
+    for site_id, module in modules.items():
+        assert SITE_REGISTRY[site_id].auth_markers == module._AUTH_MARKERS, site_id
+
+
+def test_registry_login_host_is_allowed_with_www_and_bare_variants():
+    from urllib.parse import urlsplit
+
+    for site_id, meta in SITE_REGISTRY.items():
+        host = urlsplit(meta.login_url).hostname
+        assert host, site_id
+        assert host in meta.allowed_hosts, site_id
+        bare = host[4:] if host.startswith("www.") else host
+        assert bare in meta.allowed_hosts, site_id
+        assert f"www.{bare}" in meta.allowed_hosts, site_id
+
+
+def test_browser_login_and_context_endpoints_reject_unknown_site():
+    class _Provider:
+        async def begin_login(self, user_id: str, site: str) -> None:
+            raise AssertionError("unknown site must be rejected before the provider")
+
+        async def close_readiness(self) -> None:
+            return None
+
+        async def check_readiness(self) -> bool:
+            return True
+
+    token = "site-validation-token"
+    app = create_app(_Provider(), worker_token=token)
+    headers = {"Authorization": f"Bearer {token}"}
+    with TestClient(app) as client:
+        begin = client.post(
+            "/internal/login/begin",
+            headers=headers,
+            json={"user_id": 1, "site": "unknown"},
+        )
+        assert begin.status_code == 400
+        assert begin.json() == {"detail": "Invalid site."}
+
+        opened = client.post(
+            "/internal/contexts",
+            headers=headers,
+            json={"user_id": 1, "site": "unknown"},
+        )
+        assert opened.status_code == 400
+        assert opened.json() == {"detail": "Invalid site."}

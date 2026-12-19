@@ -290,6 +290,34 @@ async def test_normalize_maps_salary_units_from_search_cards():
     )
 
 
+@pytest.mark.parametrize(
+    ("salary_text", "expected"),
+    [
+        ("300-500元/天", (300, 500, "day")),
+        ("200-300元/日", (200, 300, "day")),
+        ("20-30元/时", (20, 30, "hour")),
+        ("20-30万/年", (200000, 300000, "year")),
+        ("25-40k·15薪", (25000, 40000, "month")),
+        ("8-12k", (8000, 12000, "month")),
+    ],
+)
+def test_normalize_detects_salary_period_units_without_period_scaling(
+    salary_text, expected
+):
+    record = LeipinAdapter().normalize(
+        JobCard(
+            external_id="x",
+            url="https://www.liepin.com/job/1.shtml",
+            title="工程师",
+            company="公司",
+            salary_text=salary_text,
+        ),
+        JobDetail(),
+    )
+
+    assert (record.salary_min, record.salary_max, record.salary_unit) == expected
+
+
 def test_normalize_canonicalizes_url_and_strips_userinfo_query_fragment():
     record = LeipinAdapter().normalize(
         JobCard(

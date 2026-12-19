@@ -289,7 +289,17 @@ def _salary(value: str | None) -> tuple[int | None, int | None, str | None]:
     inferred_scale = scales[high_unit or low_unit]
     low_scale = scales[low_unit] if low_unit else inferred_scale
     high_scale = scales[high_unit] if high_unit else inferred_scale
-    unit = "year" if any(token in text for token in ("/年", "每年", "年薪")) else "month"
+    # Detect the pay *period* the numbers are quoted in. Numbers are reported as
+    # parsed (with only the K/万 currency multiplier applied); posting periods are
+    # never silently converted (e.g. a daily rate is not multiplied into a month).
+    if "/天" in text or "/日" in text:
+        unit = "day"
+    elif "/时" in text:
+        unit = "hour"
+    elif any(token in text for token in ("/年", "每年", "年薪")):
+        unit = "year"
+    else:
+        unit = "month"
     return (
         int(float(match.group("low")) * low_scale),
         int(float(match.group("high")) * high_scale),

@@ -574,6 +574,15 @@ def _score_salary(job: Any, preference: Any) -> tuple[int | None, str]:
     if job_min is None and job_max is None:
         return None, "岗位未提供薪资区间"
 
+    # Preference salary_min/salary_max are monthly figures. Only a monthly job
+    # salary unit is directly comparable; a daily/hourly/yearly (or unknown)
+    # posting cannot be compared without an implicit conversion, so stay neutral
+    # instead of scoring its raw numbers as a near-zero monthly salary.
+    salary_unit = _get(job, "salary_unit")
+    if salary_unit != "month":
+        unit_label = salary_unit if isinstance(salary_unit, str) and salary_unit else "未知"
+        return None, f"岗位薪资单位为{unit_label}，非月薪不参与薪资比较"
+
     pref_min = _as_int(_get(preference, "salary_min"))
     pref_max = _as_int(_get(preference, "salary_max"))
     if pref_min is None and pref_max is None:
