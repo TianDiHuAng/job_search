@@ -64,6 +64,30 @@ async def test_search_normalizes_cards_and_advances_checkpoint_with_page_limit()
 
 
 @pytest.mark.asyncio
+async def test_unrecognized_sensitive_query_is_removed_from_job_urls():
+    ctx = FakeContext(
+        listings=[{
+            ".job-name": "工程师",
+            ".boss-name": "样例公司",
+            "href": "/job_detail/SAFE-1.html?auth_ticket=secret&trace_nonce=private",
+        }],
+        detail={".job-sec-text": "岗位描述"},
+    )
+    adapter = BossZhipinAdapter()
+
+    page = await adapter.search(ctx, CrawlParams(), Checkpoint())
+    detail = await adapter.fetch_detail(ctx, page.jobs[0])
+    record = adapter.normalize(page.jobs[0], detail)
+
+    expected = "https://www.zhipin.com/job_detail/SAFE-1.html"
+    assert page.jobs[0].url == expected
+    assert detail.url == expected
+    assert record.url == expected
+    assert "secret" not in repr((page.jobs[0], detail, record))
+    assert "private" not in repr((page.jobs[0], detail, record))
+
+
+@pytest.mark.asyncio
 async def test_search_stops_at_max_pages_and_uses_checkpoint_page():
     ctx = FakeContext()
     result = await BossZhipinAdapter().search(
@@ -73,6 +97,26 @@ async def test_search_stops_at_max_pages_and_uses_checkpoint_page():
     assert ctx.visited[0].endswith("page=2")
     assert result.checkpoint == Checkpoint(page=2)
     assert result.has_more is False
+
+
+@pytest.mark.asyncio
+async def test_search_rejects_more_than_fixed_card_limit_without_advancing():
+    cards = [
+        {
+            ".job-name": f"岗位{i}",
+            ".boss-name": "样例公司",
+            "href": f"/job_detail/{i}.html",
+        }
+        for i in range(101)
+    ]
+
+    with pytest.raises(AdapterError) as caught:
+        await BossZhipinAdapter().search(
+            FakeContext(listings=cards), CrawlParams(max_pages=2), Checkpoint(page=1)
+        )
+
+    assert caught.value.code == "BOSS_RESULT_LIMIT"
+    assert str(caught.value) == "Boss page contains too many job cards."
 
 
 @pytest.mark.asyncio

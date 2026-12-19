@@ -11,3 +11,13 @@ Verification:
 - Full backend suite: `128 passed`.
 
 No known concerns.
+
+## Review fix round 1
+
+Removed all query and fragment components from canonical job URLs so unrecognized credentials and tracking parameters cannot enter card, detail, or record URLs. Added `MAX_CARDS_PER_PAGE = 100`; oversized search results now fail with fixed safe error `BOSS_RESULT_LIMIT` before any cards are parsed, leaving checkpoint advancement to the successful page path.
+
+Verification:
+
+- Regression tests failed before implementation: unknown sensitive query remained in the URL, and 101 cards were accepted.
+- Focused adapter suite: `11 passed`.
+- Full backend suite: `130 passed`.

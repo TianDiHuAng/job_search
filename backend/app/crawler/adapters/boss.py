@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 from uuid import uuid4
 
 from app.crawler.adapters.base import AdapterError, BrowserContext
@@ -27,7 +27,7 @@ _MAX_JD = 12000
 _MAX_TAGS = 30
 _MAX_TAG = 80
 _MAX_RAW_TEXT = 2000
-_TRACKING_PARAMS = {"ka", "lid", "securityId", "sessionId", "utm_source", "utm_medium"}
+MAX_CARDS_PER_PAGE = 100
 _JOB_ID = re.compile(r"/(?:job_detail|job)/([^/?#]+)", re.IGNORECASE)
 _SALARY = re.compile(
     r"(?P<low>\d+(?:\.\d+)?)\s*(?P<low_unit>[kKwW千万]?)\s*[-~—至到]\s*"
@@ -64,6 +64,8 @@ class BossZhipinAdapter:
         try:
             await ctx.goto(self._search_url(params, page_num))
             elements = await ctx.query_all(".job-card-box")
+            if len(elements) > MAX_CARDS_PER_PAGE:
+                raise AdapterError("BOSS_RESULT_LIMIT", "Boss page contains too many job cards.")
             jobs: list[JobCard] = []
             for element in elements:
                 title = _clean(await ctx.text(".job-name", element), _MAX_TEXT)
@@ -194,12 +196,7 @@ def _canonical_url(value: str) -> str:
     if parsed.hostname not in {"www.zhipin.com", "zhipin.com"}:
         return ""
     path = parsed.path.rstrip("/") or "/"
-    query = sorted(
-        (key, item)
-        for key, item in parse_qsl(parsed.query, keep_blank_values=True)
-        if key not in _TRACKING_PARAMS
-    )
-    return urlunsplit(("https", "www.zhipin.com", path, urlencode(query), ""))
+    return urlunsplit(("https", "www.zhipin.com", path, "", ""))
 
 
 def _external_id(url: str) -> str | None:
