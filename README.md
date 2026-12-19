@@ -91,12 +91,16 @@ headed Chromium; JobPilot never asks for, types, or stores your site password.
 
 1. Configure `.env` (copy from `.env.example`) and set **both** `BROWSER_WORKER_TOKEN`
    (a long random value shared by `api`/`worker`/`browser`) and `SERVER_SECRET`.
-   Optionally set `BROWSER_VNC_PASSWORD` and `BROWSER_VNC_PORT` (default `5900`).
+   Set `BROWSER_VNC_PASSWORD` to enable the manual-login VNC — this is
+   **required**: if it is unset the VNC bridge is not started at all (fail-closed)
+   and manual login is unavailable. Optionally set `BROWSER_VNC_PORT` (default
+   `5900`). For any shared-host / VPS deployment you MUST set a strong
+   `BROWSER_VNC_PASSWORD` before enabling VNC.
 2. `docker compose up -d --build` and wait for `docker compose ps` to show
    `api` and `browser` healthy.
 3. Connect a VNC viewer to `127.0.0.1:5900` (or your `BROWSER_VNC_PORT`). The
-   port is published on the host loopback only, and VNC is password-protected when
-   `BROWSER_VNC_PASSWORD` is set.
+   port is published on the host loopback only, and x11vnc only runs when
+   `BROWSER_VNC_PASSWORD` is set (fail-closed: no password means no VNC).
 4. In the app, start the Boss login. The API calls the browser service, which
    opens the Boss sign-in page on the Xvfb display. In the VNC window, sign in
    (and complete any challenge) **yourself**.

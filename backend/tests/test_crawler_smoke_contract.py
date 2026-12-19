@@ -332,3 +332,43 @@ def test_compose_exposes_vnc_for_manual_login_on_localhost():
     ports = [str(p) for p in (services["browser"].get("ports") or [])]
     # The headed browser display is reachable only on the host loopback.
     assert any("5900" in p and p.startswith("127.0.0.1:") for p in ports)
+
+
+# ---------------------------------------------------------------------------
+# 5. VNC is fail-closed: it must never auto-start unauthenticated
+# ---------------------------------------------------------------------------
+
+
+def test_browser_start_script_vnc_is_fail_closed_without_password():
+    """No password => x11vnc must not start at all (never -nopw)."""
+    script = (_WORKTREE_ROOT / "browser" / "start.sh").read_text(encoding="utf-8")
+
+    # An unauthenticated x11vnc would expose the headed Chromium holding a
+    # logged-in Boss session to anything on the compose network.
+    assert "-nopw" not in script, "x11vnc must never run without a password"
+
+    lines = script.splitlines()
+    guard = '[ -n "${BROWSER_VNC_PASSWORD:-}" ]'
+    assert guard in script, "x11vnc launch must require a non-empty BROWSER_VNC_PASSWORD"
+    guard_indices = [i for i, line in enumerate(lines) if guard in line]
+    launch_lines = [i for i, line in enumerate(lines) if "x11vnc -display" in line]
+    assert launch_lines, "expected an x11vnc launch line"
+    for index in launch_lines:
+        assert "-passwd" in lines[index], "x11vnc must be started with -passwd"
+        assert any(g < index for g in guard_indices), (
+            "x11vnc must only launch inside the BROWSER_VNC_PASSWORD-guarded branch"
+        )
+    # An explicit warning documents the disabled (fail-closed) default.
+    assert "DISABLED" in script and "BROWSER_VNC_PASSWORD" in script
+
+
+def test_docs_document_vnc_password_requirement():
+    readme = (_WORKTREE_ROOT / "README.md").read_text(encoding="utf-8")
+    env_example = (_WORKTREE_ROOT / ".env.example").read_text(encoding="utf-8")
+
+    assert "BROWSER_VNC_PASSWORD" in readme
+    assert "fail-closed" in readme.lower()
+    assert "required" in readme.lower()
+
+    assert "BROWSER_VNC_PASSWORD" in env_example
+    assert "required" in env_example.lower()
