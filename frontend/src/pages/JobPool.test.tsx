@@ -6,7 +6,7 @@
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { fireEvent } from "@testing-library/react";
 
@@ -20,9 +20,17 @@ const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
 }));
 
+const appMocks = vi.hoisted(() => ({
+  prepareApplication: vi.fn(),
+}));
+
 vi.mock("../api/client", () => ({
   default: { get: mocks.get, post: mocks.post, put: mocks.put, delete: mocks.del },
   getStoredToken: () => "test-token",
+}));
+
+vi.mock("../api/applications", () => ({
+  prepareApplication: appMocks.prepareApplication,
 }));
 
 vi.mock("../auth/AuthContext", () => ({
@@ -240,11 +248,17 @@ async function renderPage(): Promise<void> {
     root.render(
       <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <JobPool />
+        <LocationProbe />
       </MemoryRouter>,
     );
     await Promise.resolve();
   });
   await flush();
+}
+
+function LocationProbe() {
+  const location = useLocation();
+  return <span data-testid="location">{location.pathname}</span>;
 }
 
 beforeEach(() => {
@@ -253,6 +267,7 @@ beforeEach(() => {
   mocks.put.mockReset();
   mocks.del.mockReset();
   mocks.fetch.mockReset();
+  appMocks.prepareApplication.mockReset();
   vi.stubGlobal("fetch", mocks.fetch);
   installApi();
   container = document.createElement("div");
@@ -774,4 +789,52 @@ test("regenerating replaces the greeting with fresh text", async () => {
   });
   await flush();
   expect(container.textContent).toContain("第 2 次生成的招呼语");
+});
+
+// ---------------------------------------------------------------------------
+// M6 prepare-to-board action from the job pool
+// ---------------------------------------------------------------------------
+
+test("prepares an application from a job and navigates to the board", async () => {
+  installApi({ jobsPage: pageWithJobs([makeJob({ id: 1 })]) });
+  appMocks.prepareApplication.mockResolvedValue({
+    application: { id: 1, job_id: 1, status: "preparing" },
+    job_url: "https://example.com/job/1",
+    materials: {},
+  });
+
+  await renderPage();
+  expect(container.querySelector('[data-testid="location"]')?.textContent).toBe("/");
+
+  await act(async () => {
+    button("准备投递").click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(appMocks.prepareApplication).toHaveBeenCalledWith({ job_id: 1 });
+  expect(container.querySelector('[data-testid="location"]')?.textContent).toBe(
+    "/applications",
+  );
+});
+
+test("shows a safe message when preparing an application fails", async () => {
+  installApi({ jobsPage: pageWithJobs([makeJob({ id: 1 })]) });
+  appMocks.prepareApplication.mockRejectedValue(
+    new Error("network <img src=x onerror=alert(1)> boom"),
+  );
+
+  await renderPage();
+
+  await act(async () => {
+    button("准备投递").click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(appMocks.prepareApplication).toHaveBeenCalledWith({ job_id: 1 });
+  expect(container.textContent).toContain("准备投递失败，请稍后重试。");
+  expect(container.textContent).not.toContain("boom");
+  expect(container.querySelector("img")).toBeNull();
+  expect(container.querySelector('[data-testid="location"]')?.textContent).toBe("/");
 });

@@ -212,7 +212,7 @@ export default function Applications() {
           <p className="text-sm text-slate-500">加载中…</p>
         ) : isEmpty ? (
           <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
-            还没有投递记录，去岗位池挑选合适的岗位并开始准备吧。
+            还没有投递记录，去岗位池点击“准备投递”即可加入看板。
           </div>
         ) : (
           <div className="flex gap-4 overflow-x-auto pb-4">

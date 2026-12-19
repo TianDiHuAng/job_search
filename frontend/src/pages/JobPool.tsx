@@ -9,7 +9,9 @@
  */
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+
+import { prepareApplication } from "../api/applications";
 
 import {
   beginSiteLogin,
@@ -50,6 +52,7 @@ const SITE = "boss";
 const SITE_LABEL = "Boss 直聘";
 const PAGE_SIZE = 10;
 const MATERIAL_ERROR_FALLBACK = "生成失败，请稍后重试。";
+const PREPARE_ERROR_FALLBACK = "准备投递失败，请稍后重试。";
 
 const SESSION_STATUS_LABELS: Record<string, string> = {
   needs_login: "需要登录",
@@ -443,6 +446,8 @@ function MaterialsPanel({ jobId, useLlm }: { jobId: number; useLlm: boolean }) {
 }
 
 export default function JobPool() {
+  const navigate = useNavigate();
+
   const [sessions, setSessions] = useState<SiteSession[] | null>(null);
   const [loginFlow, setLoginFlow] = useState<LoginFlow | null>(null);
   const [sessionBusy, setSessionBusy] = useState(false);
@@ -474,6 +479,7 @@ export default function JobPool() {
   // M4 matching: latest report per job id, per-job busy flags, and UI state.
   const [matches, setMatches] = useState<Record<number, MatchReport>>({});
   const [matchBusy, setMatchBusy] = useState<Record<number, boolean>>({});
+  const [prepareBusy, setPrepareBusy] = useState<Record<number, boolean>>({});
   const [batchBusy, setBatchBusy] = useState(false);
   const [useLlm, setUseLlm] = useState(false);
   const [detailJobId, setDetailJobId] = useState<number | null>(null);
@@ -687,6 +693,26 @@ export default function JobPool() {
       setError(errorMessage(reason, "匹配失败，请稍后重试。"));
     } finally {
       setMatchBusy((prev) => ({ ...prev, [job.id]: false }));
+    }
+  }
+
+  /**
+   * "准备投递": prepare materials + record a `preparing` application for this
+   * job, then open the kanban board. Semi-automatic only — nothing is submitted
+   * or navigated to a recruitment site; the user opens the job page themself.
+   */
+  async function handlePrepareApplication(job: Job) {
+    setPrepareBusy((prev) => ({ ...prev, [job.id]: true }));
+    setError(null);
+    setStatusMessage(null);
+    try {
+      await prepareApplication({ job_id: job.id });
+      setStatusMessage("已准备投递材料，正在打开投递看板…");
+      navigate("/applications");
+    } catch {
+      setError(PREPARE_ERROR_FALLBACK);
+    } finally {
+      setPrepareBusy((prev) => ({ ...prev, [job.id]: false }));
     }
   }
 
@@ -1146,6 +1172,14 @@ export default function JobPool() {
                         className="rounded-md border border-slate-300 px-3 py-1 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-60"
                       >
                         {matchBusy[job.id] ? "匹配中…" : "匹配"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handlePrepareApplication(job)}
+                        disabled={Boolean(prepareBusy[job.id])}
+                        className="rounded-md border border-indigo-300 px-3 py-1 text-xs text-indigo-700 hover:bg-indigo-50 disabled:opacity-60"
+                      >
+                        {prepareBusy[job.id] ? "准备中…" : "准备投递"}
                       </button>
                       {report ? (
                         <button
