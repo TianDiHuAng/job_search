@@ -16,6 +16,11 @@ with a deterministic rules engine (optional LLM review with a safe rules
 fallback) and stores an explainable, user-scoped match report (see
 [Matching and reports (M4)](#matching-and-reports-m4)).
 
+**M5 — Tailored materials** turns a pooled job plus one of your resumes into a
+tailored resume variant and a short application greeting/cover note, with
+deterministic offline builders and optional LLM generation that safely falls back
+to the deterministic output (see [M5 Tailored materials](#m5-tailored-materials)).
+
 ## Quickstart (Docker Compose)
 
 ```bash
@@ -264,6 +269,67 @@ model, timestamps) — never raw job fields or credentials.
 
 Endpoints: `POST /api/jobs/{id}/match`, `POST /api/match/batch`,
 `GET /api/matches`, `GET /api/matches/{id}`, `GET /api/jobs/{id}/match`.
+
+## M5 Tailored materials
+
+M5 turns a pooled job plus one of your resumes into reusable **materials**: a
+tailored resume variant, a short application greeting (招呼语), and a short cover
+note. Materials are **deterministic and offline by default** — the rules/template
+builders need no network and no LLM key — and can optionally use your own LLM for
+higher-quality output, with a safe fallback.
+
+### Deterministic builders (no LLM, no network)
+
+The builders read only structured, stored fields (the JSON-Resume `data` dict and
+the job's title/tags/JD) and never the raw page HTML. The tailored resume keeps
+the base JSON Resume structure verbatim, rewrites only `summary` to reference the
+target role/company plus your real matched skills, and stably reorders `skills` so
+job-relevant entries come first. Output is display-safe and bounded:
+`summary` ≤ 300 characters, greeting ≤ 300 characters, cover note ≤ 1200
+characters. If the base resume has no skills, the summary stays neutral.
+
+### Non-fabrication rule
+
+Materials **never invent facts**. Employers, schools, dates, and skills are copied
+only from your base resume; the deterministic builders and the LLM path both
+enforce this — the LLM's structured sections are folded back onto the base resume,
+so a fabricated employer/school/date/skill cannot survive. Base resume and job
+text are treated as **untrusted data**: they are never executed and are passed to
+the LLM only as clearly delimited data with a system prompt forbidding embedded
+instructions or invented facts.
+
+### Optional LLM (safe fallback, no key exposure)
+
+Tick **使用 LLM** (or send `use_llm: true`) to generate with **your own**
+OpenAI-compatible endpoint — the same per-user LLM config used elsewhere. When no
+usable config exists (an absent/empty `base_url`/`api_key`/`model`), the LLM is
+skipped entirely and you get the deterministic output (`engine = "rules"`) with no
+warning. When a usable config is **attempted but fails** — timeout, upstream
+error, malformed `base_url`, or invalid output — JobPilot falls back to the
+deterministic content (`engine = "rules"`) with **one bounded warning**: no
+crash, no 500, no partial write. The API key is only ever sent in the request's
+`Authorization` header; it is never logged, echoed in an error, or returned in a
+material.
+
+### Idempotent, user-scoped materials
+
+Each material is unique per `(user, job, resume, kind)`, so regenerating the same
+combination **updates that one row** instead of accumulating duplicates. Every
+route is user-scoped: generating for, reading, or deleting another user's job or
+material returns a fixed **404**, and `MaterialOut` exposes only its allow-listed
+fields (id, job_id, resume_id, kind, content, text, engine, model, timestamps) —
+never raw job fields, LLM keys, or credentials.
+
+Endpoints: `POST /api/jobs/{id}/materials` (body `{kind, resume_id?, use_llm?}`),
+`GET /api/materials`, `GET /api/materials/{id}`, `DELETE /api/materials/{id}`.
+
+### Job-pool generate / copy flow
+
+In the job pool's match/detail area, use **生成招呼语** or **生成定制简历** for a
+chosen job (optionally with the **使用 LLM** toggle). The generated greeting is
+shown as plain text with a **copy** button, and the tailored resume shows a
+summary + skills preview; regenerating refreshes the view. All content is
+rendered as text — no `dangerouslySetInnerHTML`, no token in URLs.
 
 ## Smoke test
 
