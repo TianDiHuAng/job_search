@@ -31,7 +31,9 @@ from app.materials import builders
 from app.materials.engine import MaterialEngineEventLoopError, build_material
 from app.materials.llm import (
     MAX_JD_CHARS,
+    MAX_INPUT_SKILLS,
     MAX_RESUME_SUMMARY_CHARS,
+    MAX_SHORT_CHARS,
     LLMConfig,
     LLMMaterialConfigError,
     LLMMaterialResponseError,
@@ -470,6 +472,45 @@ def test_resume_summary_is_bounded_to_documented_limit(
     assert tail_marker not in summary_in_prompt
 
 
+def test_oversized_skill_items_are_bounded_in_prompt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A huge skill name / keywords list must not blow up the prompt."""
+    captured: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        return _completion(
+            json.dumps({"summary": "定制摘要", "skills": []}, ensure_ascii=False)
+        )
+
+    _patch_transport(monkeypatch, handler)
+
+    huge_name = "S" * 10000
+    huge_keyword = "K" * 10000
+    base = _base_resume()
+    # One enormous name plus a very long keyword list, then a normal entry.
+    base["skills"] = [
+        {"name": huge_name, "keywords": [huge_keyword] * 500},
+        {"name": "Python", "keywords": ["SQL"]},
+    ]
+
+    result = build_material(
+        "tailored_resume", base, _job(), None, use_llm=True, llm_config=_config()
+    )
+
+    # The generation path still works and returns valid LLM content.
+    assert result["engine"] == "llm"
+    assert "定制摘要" in result["content"]["summary"]
+
+    skills = _user_payload(captured[0])["resume"]["skills"]
+    assert 0 < len(skills) <= MAX_INPUT_SKILLS
+    # Each serialized item is length-bounded, so no single field dominates.
+    assert all(isinstance(item, str) and len(item) <= MAX_SHORT_CHARS for item in skills)
+    # The whole request stays small instead of carrying the 5MB+ raw input.
+    assert len(captured[0].content) < 20000
+
+
 def test_error_message_never_leaks_key_or_inputs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -605,3 +646,21 @@ def test_unknown_kind_is_rejected() -> None:
         build_material(
             "not_a_kind", _base_resume(), _job(), None, use_llm=False
         )
+
+
+def test_unexpected_non_typed_llm_error_falls_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Any non-typed LLM error must degrade to deterministic output, never 500."""
+
+    def boom(*args: Any, **kwargs: Any) -> str:  # pragma: no cover
+        raise ValueError("unexpected boom")
+
+    monkeypatch.setattr("app.materials.engine.llm_text", boom)
+    base, job = _base_resume(), _job()
+
+    result = build_material(
+        "greeting", base, job, None, use_llm=True, llm_config=_config()
+    )
+
+    _assert_rules_fallback(result, "greeting", base, job)

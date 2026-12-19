@@ -208,3 +208,9 @@ def build_material(
         )
     except LLMMaterialError as exc:
         return _with_warning(deterministic, str(exc))
+    except Exception:  # noqa: BLE001 - any unexpected failure must degrade, never 500
+        # Defensive net: a non-typed error (e.g. a bug in an LLM helper or a
+        # monkeypatched/upstream surprise) still falls back to the deterministic
+        # output with a fixed bounded warning. We deliberately do not surface the
+        # raw exception text, which could contain untrusted input.
+        return _with_warning(deterministic, "内容生成失败")

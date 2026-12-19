@@ -33,7 +33,7 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from app.matching.rules import _as_mapping, _get, _resume_skill_phrases
+from app.matching.rules import _as_mapping, _get
 
 # --- Bounds -----------------------------------------------------------------
 MAX_JD_CHARS = 4000
@@ -131,6 +131,43 @@ def _as_str_list(value: Any, limit: int, item_chars: int) -> list[str]:
     return out
 
 
+def _bounded_skill_phrases(
+    data: dict[str, Any], limit: int, item_chars: int
+) -> list[str]:
+    """Collect bounded skill phrases without building an unbounded intermediate.
+
+    ``_resume_skill_phrases`` returns every phrase from every skill entry, so a
+    hostile resume with a huge skills list (or huge individual names/keywords)
+    could allocate a very large list before any slicing happens. This walks the
+    entries directly, clips each phrase *before* appending, and stops as soon as
+    ``limit`` phrases are collected so neither the intermediate list nor any
+    single item can blow up the prompt.
+    """
+    out: list[str] = []
+    skills = data.get("skills")
+    if not isinstance(skills, list):
+        return out
+    for entry in skills:
+        if isinstance(entry, dict):
+            name = entry.get("name")
+            if isinstance(name, str) and name.strip():
+                out.append(name.strip()[:item_chars])
+                if len(out) >= limit:
+                    return out
+            keywords = entry.get("keywords")
+            if isinstance(keywords, list):
+                for keyword in keywords:
+                    if isinstance(keyword, str) and keyword.strip():
+                        out.append(keyword.strip()[:item_chars])
+                        if len(out) >= limit:
+                            return out
+        elif isinstance(entry, str) and entry.strip():
+            out.append(entry.strip()[:item_chars])
+            if len(out) >= limit:
+                return out
+    return out
+
+
 def _clip(text: str, limit: int) -> str:
     text = (text or "").strip()
     if len(text) <= limit:
@@ -198,7 +235,11 @@ def _sanitize_payload(
                 (basics or {}).get("headline") or data.get("headline"), MAX_TEXT_CHARS
             ),
             "summary": _as_text(data.get("summary"), MAX_RESUME_SUMMARY_CHARS),
-            "skills": _resume_skill_phrases(data)[:MAX_INPUT_SKILLS],
+            # Each phrase is length-bounded and the collection is capped while
+            # iterating so a hostile skills payload stays small.
+            "skills": _bounded_skill_phrases(
+                data, MAX_INPUT_SKILLS, MAX_SHORT_CHARS
+            ),
         },
         "job": {
             "title": _as_text(_get(job, "title"), MAX_TEXT_CHARS),
