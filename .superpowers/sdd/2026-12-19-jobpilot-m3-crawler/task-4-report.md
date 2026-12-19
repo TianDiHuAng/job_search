@@ -47,3 +47,34 @@ Verified the eight review findings against the working tree at `bd39f10` and add
 - `BossZhipinAdapter.check_login` keys off `ctx.current_url`. A freshly opened persistent context may sit at `about:blank`, yielding `NEEDS_LOGIN` and pausing as `SESSION_EXPIRED` until the page is on a Boss URL. This behavior is inherited from the Task 3 adapter; this round only wires the invocation and the safe pause path.
 - `BROWSER_WORKER_TOKEN` is empty in `.env.example`, so a compose stack copied verbatim starts the worker only after the operator sets a real token (intentional/secure, but affected the smoke setup).
 - Concurrency guarantees rely on SQLite write-lock behavior via the no-op `UPDATE`; Postgres uses `SELECT ... FOR UPDATE`, but the combined strategy is only exercised against SQLite in the test suite.
+
+## Review fix round 2 (bd39f10..bbba8db re-review)
+
+Two production-only defects introduced by round 1 were fixed with TDD. Both were masked by the test harness: repository tests used `Session(engine)` (`autoflush=True`) and the engine login tests used a `FakeAdapter` that always returned `READY`.
+
+### NEW-1 — pending ORM changes dropped under `autoflush=False`
+
+- Root cause: `_append_event` re-invoked `_lock_task`, which runs `select(...).populate_existing=True`. Under production `SessionLocal(autoflush=False)`, callers' pending attribute mutations were never flushed before that refresh, so `populate_existing` overwrote them from the database and `commit()` persisted the stale values. Affected `pause`/`cancel`/`resume`/`release_lease` status+worker+lease, `commit_page` checkpoint/progress/stats/lease, and `finish_task` terminal status (inserted jobs still landed).
+- Fix: removed the redundant `_lock_task` re-lock inside `_append_event`. Every caller already holds the row lock via an initial `_lock_task`, so the sequence computation still runs under the write lock, but the refresh can no longer discard pending state.
+- Test: `test_repository_operations_persist_with_autoflush_disabled` builds a `sessionmaker(..., autoflush=False, expire_on_commit=False)` on a file SQLite engine and, reloading through fresh sessions, asserts `claim_next_task`, `pause_task`, `resume_task`, `release_lease`, `commit_page` (checkpoint `{"page": 2}`, `progress.pages_completed==1`, `stats.jobs_saved==1`, advanced lease) and `finish_task` (`completed`, worker/lease cleared) all persist.
+- TDD evidence: against the pre-fix production files the test fails; with the fix it passes.
+
+### NEW-2 — production always paused before search (blank context)
+
+- Root cause: `engine.run_once` calls `adapter.check_login(context)` before any navigation. `BossZhipinAdapter.check_login` keyed off `ctx.current_url`; a fresh persistent context (and the remote `open_context`, which returns `current_url=""`) sits at `about:blank`, so it always returned `NEEDS_LOGIN` and every task paused as `SESSION_EXPIRED` before reading a page.
+- Fix: when `current_url` is empty/unrecognized, `check_login` now navigates to a neutral Boss page (`https://www.zhipin.com/web/geek/job`) and only returns `READY` on a positive authenticated marker (`.user-nav .nav-figure`, `.user-nav .figure`, `.user-info`). A successful load that stays logged out → `NEEDS_LOGIN`; a login URL or a navigation/read failure raises the fixed `AdapterError` (engine maps it to `ERROR` → `failed`). No false `READY` is possible from a blank URL.
+- Tests: `test_check_login_navigates_blank_context_and_detects_authenticated_marker` (blank → navigates → `READY`), `test_check_login_blank_context_stays_logged_out_after_navigation` (blank → navigates → `NEEDS_LOGIN`), `test_check_login_navigation_failure_raises_fixed_safe_error` (nav failure → safe `AdapterError`); engine-level `test_check_login_fresh_context_authenticated_then_crawls` (crawl proceeds, pages `[1, 2]`, `completed`) and `test_check_login_fresh_context_logged_out_pauses_before_search` (pauses `SESSION_EXPIRED`, reads no pages). Updated `test_login_hooks_use_injected_context_and_return_domain_states` to supply a positive marker for the `READY` case.
+- TDD evidence: against the pre-fix `boss.py` these tests fail (no navigation, no marker check, no `AdapterError`); with the fix they pass.
+
+### Commands run (from `backend/`)
+
+- RED confirmation (production files temporarily stashed to `bbba8db`): `... -m pytest tests/test_crawler_engine.py tests/test_boss_adapter.py -q -k "autoflush or check_login_fresh or check_login_navigates or check_login_blank or check_login_navigation"` → `6 failed, 34 deselected in 1.09s`
+- Focused: `E:\ai_project\something\jobpilot\backend\.venv\Scripts\python.exe -m pytest tests/test_crawler_engine.py tests/test_boss_adapter.py tests/test_browser_rpc.py -q` → `43 passed in 1.95s`
+- Full: `E:\ai_project\something\jobpilot\backend\.venv\Scripts\python.exe -m pytest tests -q` → `176 passed in 35.41s`
+- `docker compose config -q` (worktree root, temporary empty `.env`, removed afterward) → `compose_exit=0`
+
+### Residual concerns (round 2)
+
+- The authenticated markers are heuristics over Boss selectors; a site markup change would flip `check_login` to `NEEDS_LOGIN` (safe pause) rather than a wrong `READY`, but would require a selector update.
+- `check_login` now performs one navigation on a fresh context, adding a small per-task startup cost and a network dependency before search begins (a navigation failure correctly fails the task instead of pausing it).
+- No live site/browser was exercised; the login logic is validated against fake contexts only.

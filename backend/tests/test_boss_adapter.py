@@ -184,7 +184,10 @@ async def test_page_facade_exception_is_sanitized():
 @pytest.mark.asyncio
 async def test_login_hooks_use_injected_context_and_return_domain_states():
     adapter = BossZhipinAdapter()
-    ready = FakeContext(url="https://www.zhipin.com/web/geek/job")
+    ready = FakeContext(
+        url="https://www.zhipin.com/web/geek/job",
+        detail={".user-nav .nav-figure": "me"},
+    )
     login = FakeContext(url="https://www.zhipin.com/web/user/?ka=header-login")
 
     assert await adapter.check_login(ready) is LoginState.READY
@@ -194,6 +197,46 @@ async def test_login_hooks_use_injected_context_and_return_domain_states():
     assert flow.state is LoginState.NEEDS_LOGIN
     assert flow.url == "https://www.zhipin.com/web/user/?ka=header-login"
     assert login.visited[-1] == flow.url
+
+
+@pytest.mark.asyncio
+async def test_check_login_navigates_blank_context_and_detects_authenticated_marker():
+    class BlankAuthenticatedContext(FakeContext):
+        def __init__(self):
+            super().__init__(url="")
+
+        async def goto(self, url):
+            self.visited.append(url)
+            self.current_url = url
+            self.detail[".user-nav .nav-figure"] = "me"
+
+    ctx = BlankAuthenticatedContext()
+    state = await BossZhipinAdapter().check_login(ctx)
+
+    assert state is LoginState.READY
+    assert ctx.visited == ["https://www.zhipin.com/web/geek/job"]
+
+
+@pytest.mark.asyncio
+async def test_check_login_blank_context_stays_logged_out_after_navigation():
+    ctx = FakeContext(url="")
+    state = await BossZhipinAdapter().check_login(ctx)
+
+    assert state is LoginState.NEEDS_LOGIN
+    assert ctx.visited == ["https://www.zhipin.com/web/geek/job"]
+
+
+@pytest.mark.asyncio
+async def test_check_login_navigation_failure_raises_fixed_safe_error():
+    class FailingGotoContext(FakeContext):
+        async def goto(self, url):
+            raise RuntimeError("private page contents and credentials")
+
+    with pytest.raises(AdapterError) as caught:
+        await BossZhipinAdapter().check_login(FailingGotoContext(url=""))
+
+    assert str(caught.value) == "Boss page could not be read safely."
+    assert "credentials" not in str(caught.value)
 
 
 def test_normalize_salary_experience_degree_and_untrusted_text_are_safe():

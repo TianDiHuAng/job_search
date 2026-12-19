@@ -278,8 +278,11 @@ class CrawlRepository:
             return None
 
     def _append_event(self, session: Session, task_id: int, kind: str, message: str, payload: dict[str, Any] | None = None) -> CrawlTaskEvent:
-        if self._lock_task(session, task_id) is None:
-            raise RuntimeError("Crawl task no longer exists.")
+        # Callers already hold the task row lock via ``_lock_task``. Re-locking
+        # here would run a ``populate_existing`` refresh that, when the session
+        # has autoflush disabled (production ``SessionLocal``), overwrites the
+        # caller's still-pending attribute changes from the database before the
+        # commit can flush them. The task existence is guaranteed by the caller.
         current = session.exec(
             select(func.max(CrawlTaskEvent.sequence)).where(CrawlTaskEvent.task_id == task_id)
         ).one()

@@ -22,6 +22,10 @@ from app.crawler.types import (
 _ORIGIN = "https://www.zhipin.com"
 _SEARCH_PATH = "/web/geek/job"
 _LOGIN_URL = f"{_ORIGIN}/web/user/?ka=header-login"
+_NEUTRAL_URL = f"{_ORIGIN}{_SEARCH_PATH}"
+# Positive, logged-in-only markers. A blank/new context is first moved to a
+# neutral Boss page and only reports READY when one of these is present.
+_AUTH_MARKERS = (".user-nav .nav-figure", ".user-nav .figure", ".user-info")
 _MAX_TEXT = 200
 _MAX_JD = 12000
 _MAX_TAGS = 30
@@ -41,14 +45,40 @@ class BossZhipinAdapter:
 
     async def check_login(self, ctx: BrowserContext) -> LoginState:
         try:
-            url = str(getattr(ctx, "current_url", ""))
-            if "/web/user" in url or "/login" in url:
+            url = str(getattr(ctx, "current_url", "") or "")
+            if self._is_login_url(url):
                 return LoginState.NEEDS_LOGIN
-            if "/web/geek/" in url or "/job_detail/" in url:
+            if not self._is_known_page(url):
+                # A freshly opened persistent context usually sits on about:blank.
+                # Load a neutral Boss page so login is judged from real page
+                # markers instead of the blank address, which always looked
+                # logged out and caused every production task to pause.
+                await ctx.goto(_NEUTRAL_URL)
+                url = str(getattr(ctx, "current_url", "") or "")
+                if self._is_login_url(url) or not self._is_known_page(url):
+                    return LoginState.NEEDS_LOGIN
+            if await self._has_authenticated_marker(ctx):
                 return LoginState.READY
             return LoginState.NEEDS_LOGIN
+        except AdapterError:
+            raise
         except Exception:
             raise AdapterError("BOSS_PAGE_ERROR", "Boss page could not be read safely.") from None
+
+    @staticmethod
+    def _is_login_url(url: str) -> bool:
+        return "/web/user" in url or "/login" in url
+
+    @staticmethod
+    def _is_known_page(url: str) -> bool:
+        return "/web/geek/" in url or "/job_detail/" in url
+
+    @staticmethod
+    async def _has_authenticated_marker(ctx: BrowserContext) -> bool:
+        for selector in _AUTH_MARKERS:
+            if await ctx.text(selector):
+                return True
+        return False
 
     async def begin_login(self, ctx: BrowserContext) -> LoginFlow:
         try:

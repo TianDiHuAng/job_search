@@ -9,6 +9,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.crawler.adapters.base import AdapterError
+from app.crawler.adapters.boss import BossZhipinAdapter
 from app.crawler.engine import CrawlEngine
 from app.crawler.repository import CrawlRepository
 from app.crawler.types import Checkpoint, CrawlParams, JobCard, JobDetail, JobRecord, LoginState, SearchPage
@@ -24,6 +25,39 @@ class FakeBrowser:
     async def get_context(self, user_id: str, site: str, storage_ref: str) -> FakeContext:
         assert (user_id, site, storage_ref) == ("1", "fake", "opaque")
         return FakeContext()
+
+
+class FreshLoginContext:
+    """Blank context that only reveals a login marker after neutral navigation."""
+
+    def __init__(self, *, authenticated: bool):
+        self.current_url = ""
+        self.authenticated = authenticated
+        self.visited: list[str] = []
+        self.detail: dict[str, str] = {}
+
+    async def goto(self, url: str) -> None:
+        self.visited.append(url)
+        self.current_url = url
+        if self.authenticated:
+            self.detail[".user-nav .nav-figure"] = "me"
+
+    async def query_all(self, selector: str):
+        return []
+
+    async def text(self, selector: str, within=None):
+        return self.detail.get(selector)
+
+    async def attribute(self, selector: str, name: str, within=None):
+        return None
+
+
+class LoginBrowser:
+    def __init__(self, context: FreshLoginContext):
+        self.context = context
+
+    async def get_context(self, user_id: str, site: str, storage_ref: str) -> FreshLoginContext:
+        return self.context
 
 
 class FakeAdapter:
@@ -85,6 +119,13 @@ class FakeAdapter:
             },
             dedupe_hash=f"hash-{page}",
         )
+
+
+class LoginCheckAdapter(FakeAdapter):
+    """Use the real Boss login check while keeping fake search/detail behavior."""
+
+    async def check_login(self, ctx):
+        return await BossZhipinAdapter().check_login(ctx)
 
 
 def _seed(session_factory, *, status="queued", pages=3, site="fake"):
@@ -372,6 +413,73 @@ def test_release_lease_requeues_running_task(engine):
     assert reclaimed.worker_id == "worker-new"
 
 
+def test_repository_operations_persist_with_autoflush_disabled(tmp_path):
+    """Production uses autoflush=False; every state change must still persist."""
+    from app import models  # noqa: F401
+    from app.db import Base
+
+    db_engine = create_engine(
+        f"sqlite:///{tmp_path / 'prod-like.db'}",
+        connect_args={"check_same_thread": False, "timeout": 10},
+    )
+    Base.metadata.create_all(db_engine)
+    task_id, user_id = _seed(db_engine, pages=2)
+    factory = sessionmaker(
+        bind=db_engine, class_=Session, autoflush=False, expire_on_commit=False
+    )
+    repository = CrawlRepository(factory, lease_seconds=60)
+
+    def snapshot():
+        with factory() as session:
+            task = session.get(CrawlTask, task_id)
+            return (
+                task.status,
+                task.worker_id,
+                task.lease_until,
+                dict(task.checkpoint),
+                dict(task.progress),
+                dict(task.stats),
+            )
+
+    assert repository.claim_next_task("worker-a").id == task_id
+    status, worker, lease, *_ = snapshot()
+    assert status == "running" and worker == "worker-a" and lease is not None
+
+    assert repository.pause_task(task_id) is True
+    assert snapshot()[0] == "paused"
+
+    assert repository.resume_task(task_id) is True
+    assert snapshot()[0] == "running"
+
+    assert repository.release_lease(task_id, "worker-a") is True
+    status, worker, lease, *_ = snapshot()
+    assert status == "queued" and worker is None and lease is None
+
+    assert repository.claim_next_task("worker-b").worker_id == "worker-b"
+    lease_before = snapshot()[2]
+    record = JobRecord(
+        external_id="prod-1",
+        url="https://example.test/jobs/1",
+        title="Engineer",
+        company="Example",
+    )
+    assert repository.commit_page(task_id, "worker-b", [record], {"page": 2}, page_number=1) == 1
+    status, worker, lease, checkpoint, progress, stats = snapshot()
+    assert checkpoint == {"page": 2}
+    assert progress.get("pages_completed") == 1
+    assert stats.get("jobs_saved") == 1
+    assert lease is not None and lease_before is not None and lease > lease_before
+
+    assert repository.finish_task(task_id, "worker-b", "completed") is True
+    status, worker, lease, checkpoint, progress, stats = snapshot()
+    assert status == "completed" and worker is None and lease is None
+
+    with factory() as session:
+        jobs = session.exec(select(Job).where(Job.user_id == user_id)).all()
+    assert len(jobs) == 1
+    db_engine.dispose()
+
+
 def test_concurrent_task_controls_keep_state_and_event_sequences_consistent(tmp_path):
     db_engine = create_engine(f"sqlite:///{tmp_path / 'concurrent.db'}", connect_args={"check_same_thread": False, "timeout": 10})
     from app import models  # noqa: F401
@@ -454,6 +562,47 @@ def test_needs_login_session_pauses_safely_before_search(engine):
     assert task.status == "paused"
     assert task.error_code == "SESSION_EXPIRED"
     assert adapter.read_pages == []
+
+
+def test_check_login_fresh_context_authenticated_then_crawls(engine):
+    task_id, _ = _seed(engine, pages=2)
+    adapter = LoginCheckAdapter(pages=2)
+    context = FreshLoginContext(authenticated=True)
+    crawler = CrawlEngine(
+        CrawlRepository(engine, lease_seconds=30),
+        LoginBrowser(context),
+        {adapter.site_id: adapter},
+    )
+    crawler.claim_next_task("worker-a")
+
+    import asyncio
+    asyncio.run(crawler.run_once(task_id, "worker-a"))
+
+    task = _task(engine, task_id)
+    assert task.status == "completed"
+    assert adapter.read_pages == [1, 2]
+    assert context.visited[:1] == ["https://www.zhipin.com/web/geek/job"]
+
+
+def test_check_login_fresh_context_logged_out_pauses_before_search(engine):
+    task_id, _ = _seed(engine, pages=2)
+    adapter = LoginCheckAdapter(pages=2)
+    context = FreshLoginContext(authenticated=False)
+    crawler = CrawlEngine(
+        CrawlRepository(engine, lease_seconds=30),
+        LoginBrowser(context),
+        {adapter.site_id: adapter},
+    )
+    crawler.claim_next_task("worker-a")
+
+    import asyncio
+    asyncio.run(crawler.run_once(task_id, "worker-a"))
+
+    task = _task(engine, task_id)
+    assert task.status == "paused"
+    assert task.error_code == "SESSION_EXPIRED"
+    assert adapter.read_pages == []
+    assert context.visited[:1] == ["https://www.zhipin.com/web/geek/job"]
 
 
 def test_adapter_failure_persists_only_fixed_safe_error(engine):
