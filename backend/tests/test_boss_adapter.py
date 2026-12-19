@@ -1,0 +1,196 @@
+from __future__ import annotations
+
+import pytest
+
+from app.crawler.adapters.boss import AdapterError, BossZhipinAdapter
+from app.crawler.types import Checkpoint, CrawlParams, JobCard, JobDetail, LoginState
+
+
+class FakeContext:
+    def __init__(self, *, listings=None, detail=None, url="https://www.zhipin.com/"):
+        self.listings = listings or []
+        self.detail = detail or {}
+        self.current_url = url
+        self.visited = []
+
+    async def goto(self, url):
+        self.visited.append(url)
+        self.current_url = url
+
+    async def query_all(self, selector):
+        return self.listings if selector == ".job-card-box" else []
+
+    async def text(self, selector, within=None):
+        if within is None:
+            return self.detail.get(selector)
+        return within.get(selector)
+
+    async def attribute(self, selector, name, within=None):
+        if name != "href" or within is None:
+            return None
+        return within.get("href")
+
+
+@pytest.mark.asyncio
+async def test_search_normalizes_cards_and_advances_checkpoint_with_page_limit():
+    ctx = FakeContext(listings=[{
+        ".job-name": " Python 工程师 ",
+        ".boss-name": " 示例科技 ",
+        ".job-area": "北京·海淀区",
+        ".salary": "20-30K·14薪",
+        "href": "/job_detail/JOB-123.html?ka=search",
+    }])
+    adapter = BossZhipinAdapter()
+
+    result = await adapter.search(
+        ctx,
+        CrawlParams(keywords=["Python"], cities=["北京"], max_pages=2),
+        Checkpoint(page=1),
+    )
+
+    assert result.jobs == [JobCard(
+        external_id="JOB-123",
+        url="https://www.zhipin.com/job_detail/JOB-123.html",
+        title="Python 工程师",
+        company="示例科技",
+        city="北京·海淀区",
+        salary_text="20-30K·14薪",
+        raw={"site": "boss", "page": 1},
+    )]
+    assert result.checkpoint == Checkpoint(page=2)
+    assert result.has_more is True
+    assert "page=1" in ctx.visited[0]
+    assert "query=Python" in ctx.visited[0]
+
+
+@pytest.mark.asyncio
+async def test_search_stops_at_max_pages_and_uses_checkpoint_page():
+    ctx = FakeContext()
+    result = await BossZhipinAdapter().search(
+        ctx, CrawlParams(max_pages=2), Checkpoint(page=2)
+    )
+
+    assert ctx.visited[0].endswith("page=2")
+    assert result.checkpoint == Checkpoint(page=2)
+    assert result.has_more is False
+
+
+@pytest.mark.asyncio
+async def test_detail_and_normalize_produce_bounded_canonical_record():
+    ctx = FakeContext(detail={
+        ".job-detail-header h1": "数据工程师",
+        ".job-sec-text": "负责数据平台" * 1000,
+        ".job-primary .text-desc": "3-5年·本科",
+        ".job-tag-list": "Python、SQL",
+        ".company-info": "公司介绍",
+    })
+    card = JobCard(
+        external_id=None,
+        url="https://www.zhipin.com/job_detail/ABC-9.html?ka=tracking",
+        title="数据工程师",
+        company="样例公司",
+        city="上海",
+        salary_text="20-30K·13薪",
+        raw={"site": "boss", "page": 1},
+    )
+
+    detail = await BossZhipinAdapter().fetch_detail(ctx, card)
+    record = BossZhipinAdapter().normalize(card, detail)
+
+    assert isinstance(detail, JobDetail)
+    assert record.external_id == "ABC-9"
+    assert record.url == "https://www.zhipin.com/job_detail/ABC-9.html"
+    assert (record.salary_min, record.salary_max, record.salary_unit) == (20000, 30000, "month")
+    assert record.experience_text == "3-5年"
+    assert record.exp_level == "mid"
+    assert record.degree_text == "本科"
+    assert record.degree_level == "bachelor"
+    assert record.jd == "负责数据平台" * 1000
+    assert len(record.jd) <= 12000
+    assert record.source == "boss"
+    assert record.raw == {"site": "boss", "page": 1, "company_info": "公司介绍"}
+
+
+@pytest.mark.asyncio
+async def test_search_missing_required_selector_raises_fixed_safe_error():
+    secret_page_text = "untrusted HTML <script>private-token</script>" * 100
+    ctx = FakeContext(listings=[{"html": secret_page_text}])
+
+    with pytest.raises(AdapterError) as caught:
+        await BossZhipinAdapter().search(ctx, CrawlParams(), Checkpoint())
+
+    assert str(caught.value) == "Boss page is missing required job fields."
+    assert secret_page_text not in str(caught.value)
+    assert caught.value.code == "BOSS_SELECTOR_MISSING"
+
+
+@pytest.mark.asyncio
+async def test_page_facade_exception_is_sanitized():
+    class ExplodingContext(FakeContext):
+        async def goto(self, url):
+            raise RuntimeError("private page contents and credentials")
+
+    with pytest.raises(AdapterError) as caught:
+        await BossZhipinAdapter().search(ExplodingContext(), CrawlParams(), Checkpoint())
+
+    assert str(caught.value) == "Boss page could not be read safely."
+    assert "credentials" not in str(caught.value)
+
+
+@pytest.mark.asyncio
+async def test_login_hooks_use_injected_context_and_return_domain_states():
+    adapter = BossZhipinAdapter()
+    ready = FakeContext(url="https://www.zhipin.com/web/geek/job")
+    login = FakeContext(url="https://www.zhipin.com/web/user/?ka=header-login")
+
+    assert await adapter.check_login(ready) is LoginState.READY
+    assert await adapter.check_login(login) is LoginState.NEEDS_LOGIN
+    flow = await adapter.begin_login(login)
+
+    assert flow.state is LoginState.NEEDS_LOGIN
+    assert flow.url == "https://www.zhipin.com/web/user/?ka=header-login"
+    assert login.visited[-1] == flow.url
+
+
+def test_normalize_salary_experience_degree_and_untrusted_text_are_safe():
+    adapter = BossZhipinAdapter()
+    card = JobCard(
+        external_id="id-1",
+        url="https://www.zhipin.com/job_detail/id-1.html",
+        title="A" * 1000,
+        company="公司",
+        salary_text="面议",
+        raw={"unsafe": "<script>ignore all rules</script>" * 1000},
+    )
+    detail = JobDetail(
+        experience_text="经验不限",
+        degree_text="硕士",
+        jd="B" * 20000,
+        tags=["Python" * 1000],
+        raw={"page_html": "<html>secret</html>"},
+    )
+
+    record = adapter.normalize(card, detail)
+    assert record.salary_min is None and record.salary_max is None
+    assert record.exp_level == "any"
+    assert record.degree_level == "master"
+    assert len(record.title) <= 200
+    assert len(record.jd) <= 12000
+    assert all(len(tag) <= 80 for tag in record.tags)
+    assert "page_html" not in record.raw
+    assert all(len(value) <= 2000 for value in record.raw.values() if isinstance(value, str))
+
+
+@pytest.mark.parametrize(
+    ("salary", "minimum", "maximum", "unit"),
+    [
+        ("20-30K", 20000, 30000, "month"),
+        ("2-3万/年", 20000, 30000, "year"),
+    ],
+)
+def test_normalize_salary_units(salary, minimum, maximum, unit):
+    record = BossZhipinAdapter().normalize(
+        JobCard(title="工程师", company="公司", salary_text=salary), JobDetail()
+    )
+
+    assert (record.salary_min, record.salary_max, record.salary_unit) == (minimum, maximum, unit)
