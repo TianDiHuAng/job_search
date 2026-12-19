@@ -11,6 +11,11 @@ with live preview, two templates, and PDF/DOCX/MD/JSON export.
 a separate DB-backed crawl worker, a headed browser service, and a per-user job
 pool for Boss直聘 (see [Crawl + job pool (M3)](#crawl--job-pool-m3)).
 
+**M4 — Matching and reports** scores each pooled job against one of your resumes
+with a deterministic rules engine (optional LLM review with a safe rules
+fallback) and stores an explainable, user-scoped match report (see
+[Matching and reports (M4)](#matching-and-reports-m4)).
+
 ## Quickstart (Docker Compose)
 
 ```bash
@@ -191,6 +196,71 @@ docker compose --profile postgres up -d
 Using it requires adding a Postgres driver to `backend/requirements.txt`
 (`psycopg[binary]`) and setting `DATABASE_URL` accordingly — see the comments in
 `docker-compose.yml` and `.env.example`.
+
+## Matching and reports (M4)
+
+M4 scores each pooled job against one of your resumes and stores an explainable
+match report you can revisit. Matching is **deterministic and offline by
+default**: the rules engine needs no network and no LLM key.
+
+### Rules scoring
+
+Each dimension produces a score in `0..100`, a short detail, and has a fixed
+weight. The overall score is the weighted mean over the dimensions that actually
+have signal (weights are re-normalized); a dimension with no usable data is
+**neutral** (`score = null`), never a misleading zero.
+
+| Dimension  | Weight | Compares |
+| ---------- | ------ | -------- |
+| `skills`   | 0.35 | resume skills/keywords vs job title + tags + JD tokens (case-insensitive, CJK-safe, bounded) |
+| `experience` | 0.20 | resume years/level vs job `exp_level`/experience text |
+| `education` | 0.10 | highest resume degree vs job `degree_level` |
+| `salary`   | 0.15 | job `salary_min`/`salary_max` vs your preferred range |
+| `location` | 0.10 | job city vs your preferred cities |
+| `remote`   | 0.10 | your remote preference vs job text |
+
+Verdict thresholds: **strong** ≥ 80, **good** ≥ 60, **fair** ≥ 40, otherwise
+**weak**. When no dimension has any signal the score is `0`/`weak` with a reason
+explaining the insufficient data. All output text is bounded and derived only
+from stored structured fields; raw page HTML is never read.
+
+### Optional LLM review (hybrid, with safe fallback)
+
+If you enable LLM review (the `使用 LLM 增强` checkbox in the job pool, or
+`use_llm: true`), JobPilot asks **your own** OpenAI-compatible endpoint — the same
+per-user LLM config used elsewhere — for a second opinion and blends it 50/50
+with the rules score: `final = round(0.5*rules + 0.5*llm)`, `engine = "hybrid"`.
+On **any** LLM failure — timeout, upstream error, malformed or unusable config
+(including a bad `base_url`), or invalid output — it silently falls back to the
+pure rules report (`engine = "rules"`) with one bounded warning reason: **no
+crash, no 500, no partial write**. The API key is only ever sent in the request's
+`Authorization` header; it is never logged, echoed in an error, or returned in a
+report.
+
+### Batch bound
+
+`POST /api/match/batch` scores **at most 50 jobs per call** (a larger request is
+capped and the surplus counted as `skipped`), and only your own jobs. Jobs owned
+by another user, or that don't exist, are skipped and never leaked.
+
+### Untrusted job and resume text
+
+Job descriptions and resume text are treated strictly as **untrusted data**. They
+are bounded/truncated before use, never executed, never copied into error
+messages, and passed to the LLM only as clearly delimited data, with a system
+prompt that forbids following embedded instructions or inventing facts.
+
+### User-scoped reports
+
+Every match report belongs to a user and is keyed by `(user, job, resume)`, so
+re-matching the same triplet **updates one row** instead of accumulating
+duplicates. Every read and write is user-scoped: another user's job, resume, or
+report returns a fixed **404**, and `MatchReportOut` exposes only derived fields
+(score, verdict, dimensions, matched/missing skills, reasons, gaps, engine,
+model, timestamps) — never raw job fields or credentials.
+
+Endpoints: `POST /api/jobs/{id}/match`, `POST /api/match/batch`,
+`GET /api/matches`, `GET /api/matches/{id}`, `GET /api/jobs/{id}/match`.
 
 ## Smoke test
 
