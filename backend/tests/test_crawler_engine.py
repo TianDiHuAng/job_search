@@ -918,3 +918,29 @@ def test_commit_page_dedupes_same_content_without_external_id(tmp_path):
     assert jobs[0].external_id is None
     assert jobs[0].dedupe_hash
     db_engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# Per-site fixed adapter error codes map to friendly fixed messages
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("code", "message"),
+    [
+        ("LIEPIN_PAGE_ERROR", "The site page could not be read safely."),
+        ("LIEPIN_SELECTOR_MISSING", "The site page is missing required job fields."),
+        ("LIEPIN_RESULT_LIMIT", "The site page contains too many job cards."),
+        ("SHIXISENG_PAGE_ERROR", "The site page could not be read safely."),
+        (
+            "SHIXISENG_SELECTOR_MISSING",
+            "The site page is missing required job fields.",
+        ),
+        ("SHIXISENG_RESULT_LIMIT", "The site page contains too many job cards."),
+    ],
+)
+def test_engine_maps_new_site_error_codes_to_fixed_safe_messages(code, message):
+    from app.crawler.engine import _ERROR_MESSAGES
+
+    assert _ERROR_MESSAGES[code] == message
+    assert _ERROR_MESSAGES[code] != _ERROR_MESSAGES["ADAPTER_ERROR"]

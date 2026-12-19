@@ -32,12 +32,14 @@ SITE_REGISTRY: dict[str, SiteMeta] = {
     ),
     SiteId.LEIPIN.value: SiteMeta(
         display_name="猎聘",
-        login_url="https://www.liepin.com/",
+        # Actual human login page, kept in sync with the LiepinAdapter constant.
+        login_url="https://www.liepin.com/login",
         allowed_hosts=frozenset({"www.liepin.com", "liepin.com"}),
     ),
     SiteId.SHIXISENG.value: SiteMeta(
         display_name="实习僧",
-        login_url="https://www.shixiseng.com/",
+        # Actual human login page, kept in sync with the ShixisengAdapter constant.
+        login_url="https://www.shixiseng.com/user/login",
         allowed_hosts=frozenset({"www.shixiseng.com", "shixiseng.com"}),
     ),
 }

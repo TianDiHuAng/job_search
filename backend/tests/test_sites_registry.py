@@ -262,8 +262,35 @@ def test_worker_adapter_classes_fails_loudly_on_missing_module(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_browser_login_urls_cover_every_registry_site():
+def test_browser_login_urls_mirror_registry():
     from app.crawler import browser
 
+    # browser.begin_login must navigate to the registry's real login pages.
+    assert browser._LOGIN_URLS == {
+        site_id: meta.login_url for site_id, meta in SITE_REGISTRY.items()
+    }
+
+
+def test_registry_login_urls_are_real_login_pages():
+    from urllib.parse import urlsplit
+
     for site_id, meta in SITE_REGISTRY.items():
-        assert browser._LOGIN_URLS.get(site_id) == meta.login_url
+        url = meta.login_url
+        assert url.startswith("https://"), site_id
+        parsed = urlsplit(url)
+        assert parsed.hostname, site_id
+        # Not merely the bare homepage: there must be a path or a query.
+        assert not (parsed.path in {"", "/"} and not parsed.query), site_id
+        # It names a login page (path or query), not a generic landing page.
+        assert "login" in url.lower(), site_id
+
+
+def test_registry_login_urls_match_adapter_login_constants():
+    from app.crawler.adapters import boss, leipin, shixiseng
+
+    expected = {
+        "boss": boss._LOGIN_URL,
+        "liepin": leipin._LOGIN_URL,
+        "shixiseng": shixiseng._LOGIN_URL,
+    }
+    assert {site: meta.login_url for site, meta in SITE_REGISTRY.items()} == expected
