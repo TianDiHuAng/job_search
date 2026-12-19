@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from app.matching.rules import RuleScore, score_match
+from app.matching.rules import RuleScore, _verdict_for, score_match
 from app.models import Job, JobPreference, MatchReport, Resume, User
 
 
@@ -291,8 +291,12 @@ def test_score_match_handles_cjk_tokens():
         "Python" in skill or "后端" in skill or "数据库" in skill
         for skill in result.matched_skills
     )
-    assert result.score > 0
+    # Resume coverage: the fixture job asks only for skills the resume has.
+    assert result.score >= 80
+    assert result.verdict == "strong"
     assert 0 <= result.score <= 100
+    # CJK boundary-noise bigrams (e.g. 发工 from 开发+工程师) must not leak out.
+    assert "发工" not in result.missing_skills
 
 
 # ---------------------------------------------------------------------------
@@ -322,3 +326,120 @@ def test_remote_dimension_detects_remote_support():
     result = score_match(job, {"skills": [{"name": "Python"}]}, preference)
 
     assert result.dimensions["remote"]["score"] == 100
+
+
+def test_experience_dimension_rewards_over_qualification():
+    resume = {"skills": [{"name": "Python"}]}
+
+    # Over-qualified (resume senior > job mid) => full score, not penalized.
+    over_job = _plain_job(tags=["Python"], jd="Python", exp_level="mid")
+    over_pref = JobPreference(user_id=1, experience_level="senior")
+    over = score_match(over_job, resume, over_pref)
+    assert over.dimensions["experience"]["score"] == 100
+
+    # Under-qualified (resume junior < job senior) => scaled down.
+    under_job = _plain_job(tags=["Python"], jd="Python", exp_level="senior")
+    under_pref = JobPreference(user_id=1, experience_level="junior")
+    under = score_match(under_job, resume, under_pref)
+    assert under.dimensions["experience"]["score"] < 100
+
+
+# ---------------------------------------------------------------------------
+# Raw HTML / unread fields
+# ---------------------------------------------------------------------------
+
+
+def test_score_match_ignores_job_raw():
+    resume = {"skills": [{"name": "Python"}, {"name": "SQL"}]}
+    plain = _plain_job(title="Data Coordinator", tags=[], jd=None, city=None)
+    with_raw = _plain_job(
+        title="Data Coordinator",
+        tags=[],
+        jd=None,
+        city=None,
+        raw={
+            "jd": "Python SQL Django",
+            "tags": ["Python", "Django"],
+            "description": "Python SQL",
+        },
+    )
+
+    plain_result = score_match(plain, resume, None)
+    raw_result = score_match(with_raw, resume, None)
+
+    assert raw_result == plain_result
+    # Skill-like content hidden in ``raw`` never matches.
+    assert raw_result.matched_skills == []
+
+
+# ---------------------------------------------------------------------------
+# DB CHECK constraints
+# ---------------------------------------------------------------------------
+
+
+def _base_report_row(session):
+    user = _add_user(session, "match-check@example.com")
+    job = _add_job(session, user.id)
+    resume = _add_resume(session, user.id)
+    return user, job, resume
+
+
+def test_match_report_rejects_score_out_of_range(session):
+    user, job, resume = _base_report_row(session)
+    session.add(
+        MatchReport(
+            user_id=user.id, job_id=job.id, resume_id=resume.id, score=101, verdict="good"
+        )
+    )
+    with pytest.raises(IntegrityError):
+        session.commit()
+    session.rollback()
+
+
+def test_match_report_rejects_invalid_verdict(session):
+    user, job, resume = _base_report_row(session)
+    session.add(
+        MatchReport(
+            user_id=user.id,
+            job_id=job.id,
+            resume_id=resume.id,
+            score=50,
+            verdict="excellent",
+        )
+    )
+    with pytest.raises(IntegrityError):
+        session.commit()
+    session.rollback()
+
+
+def test_match_report_rejects_invalid_engine(session):
+    user, job, resume = _base_report_row(session)
+    session.add(
+        MatchReport(
+            user_id=user.id,
+            job_id=job.id,
+            resume_id=resume.id,
+            score=50,
+            verdict="good",
+            engine="magic",
+        )
+    )
+    with pytest.raises(IntegrityError):
+        session.commit()
+    session.rollback()
+
+
+# ---------------------------------------------------------------------------
+# Verdict boundaries
+# ---------------------------------------------------------------------------
+
+
+def test_verdict_boundaries_exact():
+    assert _verdict_for(100) == "strong"
+    assert _verdict_for(80) == "strong"
+    assert _verdict_for(79) == "good"
+    assert _verdict_for(60) == "good"
+    assert _verdict_for(59) == "fair"
+    assert _verdict_for(40) == "fair"
+    assert _verdict_for(39) == "weak"
+    assert _verdict_for(0) == "weak"

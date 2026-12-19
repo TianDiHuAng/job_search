@@ -424,6 +424,39 @@ def _normalize_city(value: Any) -> str:
     return city
 
 
+def _is_cjk_char(char: str) -> bool:
+    return "\u4e00" <= char <= "\u9fff"
+
+
+def _missing_job_tokens(
+    job_text: str, resume_tokens: set[str], resume_text: str
+) -> list[str]:
+    """Salient job tokens absent from the resume, bounded and de-duplicated.
+
+    Naive CJK bigram tokenization produces boundary noise (e.g. ``发工`` from
+    ``开发`` + ``工程师``). A CJK bigram is only a meaningful *missing* term when
+    it is composed entirely of characters the resume never uses; if it touches a
+    character that already appears in the resume it is a boundary artifact and
+    is dropped. ASCII tokens are kept as-is when absent from the resume.
+    """
+    resume_cjk_chars = {char for char in resume_text if _is_cjk_char(char)}
+    missing: list[str] = []
+    seen: set[str] = set()
+    for term in _tokens(job_text):
+        if term in resume_tokens or term in seen:
+            continue
+        if any(_is_cjk_char(char) for char in term) and any(
+            char in resume_cjk_chars for char in term
+        ):
+            # Mixed into a resume-known character -> CJK boundary noise.
+            continue
+        seen.add(term)
+        missing.append(_clip(term, 60))
+        if len(missing) >= MAX_MISSING_SKILLS:
+            break
+    return missing
+
+
 # ---------------------------------------------------------------------------
 # Dimension scorers. Each returns ``(score | None, detail, *extras)``.
 # ---------------------------------------------------------------------------
@@ -433,15 +466,23 @@ def _score_skills(
     job: Any, resume_data: dict[str, Any]
 ) -> tuple[int | None, str, list[str], list[str]]:
     phrases = _resume_skill_phrases(resume_data)
-    resume_tokens = set(_tokens(_resume_text(resume_data)))
+    resume_text = _resume_text(resume_data)
+    resume_tokens = set(_tokens(resume_text))
     job_text = _job_text(job)
     job_tokens = set(_tokens(job_text))
 
+    # No resume skill signal -> neutral rather than a misleading zero.
+    if not resume_tokens:
+        return None, "简历缺少可用于技能匹配的技能/关键词信息", [], []
     if not job_tokens:
         return None, "岗位缺少可用于技能匹配的文本信息", [], []
 
     intersection = resume_tokens & job_tokens
-    coverage = len(intersection) / len(job_tokens)
+    # Score by RESUME coverage: how much of the resume's skill vocabulary the
+    # job actually asks for. Dividing by the (often huge) job token count would
+    # systematically under-score, and is especially wrong for CJK bigrams that
+    # multiply the job side.
+    coverage = len(intersection) / len(resume_tokens)
     score = _clamp(round(coverage * 100))
 
     job_text_lower = job_text.lower()
@@ -455,15 +496,7 @@ def _score_skills(
         if len(matched) >= MAX_MATCHED_SKILLS:
             break
 
-    missing: list[str] = []
-    seen: set[str] = set()
-    for term in _tokens(job_text):
-        if term in resume_tokens or term in seen:
-            continue
-        seen.add(term)
-        missing.append(_clip(term, 60))
-        if len(missing) >= MAX_MISSING_SKILLS:
-            break
+    missing = _missing_job_tokens(job_text, resume_tokens, resume_text)
 
     detail = f"技能覆盖 {score}%（命中 {len(matched)} 项，缺失 {len(missing)} 项）"
     return score, detail, matched, missing
@@ -488,8 +521,19 @@ def _score_experience(
     if resume_rank is None:
         return None, "简历缺少经验信息"
 
-    difference = abs(job_rank - resume_rank)
-    score = {0: 100, 1: 75, 2: 50, 3: 25}.get(difference, 10)
+    # Asymmetric like education: meeting or exceeding the requirement is a full
+    # match; only being under-qualified is scaled down.
+    difference = job_rank - resume_rank
+    if difference <= 0:
+        score = 100
+    elif difference == 1:
+        score = 70
+    elif difference == 2:
+        score = 45
+    elif difference == 3:
+        score = 25
+    else:
+        score = 10
     return score, f"岗位经验等级 {job_rank} / 简历经验等级 {resume_rank}"
 
 

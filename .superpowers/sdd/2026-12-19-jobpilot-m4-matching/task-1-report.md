@@ -57,3 +57,36 @@ API, service, or frontend work is included.
   `alembic check` parity).
 
 No known concerns.
+
+## Review fix round 1
+
+- **Skills scoring now uses resume coverage.** Previously the score divided the
+  intersection by `|job_tokens|` (job recall), which systematically under-scored
+  and was especially wrong for CJK bigram tokenization. It now divides by
+  `|resume_tokens|` (resume coverage): `score = clamp(round(100 * |intersection|
+  / |resume_tokens|))`. If the resume has no skill/keyword tokens the skills
+  dimension is neutral (`None`) rather than 0. The CJK fixture now scores 100
+  (strong) instead of ~50 (fair); disjoint skills still score 0 (weak) and
+  overlapping skills still score strong.
+- **CJK-boundary noise removed from `missing_skills`.** A CJK bigram is only
+  reported as missing when it is composed entirely of characters the resume
+  never uses; bigrams that touch a resume character (e.g. `发工` from `开发` +
+  `工程师`) are dropped as boundary artifacts. ASCII missing tokens are
+  unchanged. Lists stay bounded and de-duplicated.
+- **Experience dimension is now asymmetric** like education: meeting/exceeding
+  the requirement (`diff <= 0`) scores 100; only under-qualification is scaled
+  down (70/45/25/10). Previously over-qualified was penalized the same as
+  under-qualified.
+- **Tests added:** asymmetric experience (over-qualified → 100, under-qualified
+  < 100); DB CHECK constraints reject `score=101`, invalid `verdict`, invalid
+  `engine` (`IntegrityError`); `job.raw` is ignored (identical result whether
+  skill-like content exists only in `raw`); exact verdict boundaries at
+  80/60/40 (`_verdict_for`); strengthened CJK test (score ≥ 80, strong, no
+  boundary-noise bigram).
+
+Review-fix verification:
+
+- Focused `tests/test_matching_rules.py`: `20 passed`.
+- Alembic parity (`tests/test_migrations.py`): `1 passed`.
+- Full backend suite: `242 passed`.
+
