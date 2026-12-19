@@ -9,6 +9,8 @@ from typing import Any
 
 class SiteId(str, Enum):
     BOSS = "boss"
+    LEIPIN = "liepin"
+    SHIXISENG = "shixiseng"
 
 
 class LoginState(str, Enum):

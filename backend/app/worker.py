@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from importlib import import_module
 from typing import Any
 
 # A generously long default lease: a single page may perform up to
@@ -41,9 +42,74 @@ def _require_browser_worker_token() -> None:
         )
 
 
+def adapter_classes() -> dict[str, type]:
+    """Return the site-id -> adapter-class map for adapters that exist today.
+
+    ``sites.SITE_REGISTRY`` stays free of adapter imports (avoiding a cycle);
+    the worker owns this mapping instead. Boss is available now; the Liepin and
+    Shixiseng adapters are added by M7 Tasks 2/3, at which point their modules
+    are imported lazily here without any change to the registry.
+    """
+    from app.crawler.sites import SITE_REGISTRY
+    from app.crawler.types import SiteId
+
+    module_specs: dict[str, tuple[str, str]] = {
+        SiteId.BOSS.value: ("app.crawler.adapters.boss", "BossZhipinAdapter"),
+        SiteId.LEIPIN.value: ("app.crawler.adapters.leipin", "LeipinAdapter"),
+        SiteId.SHIXISENG.value: ("app.crawler.adapters.shixiseng", "ShixisengAdapter"),
+    }
+    available: dict[str, type] = {}
+    for site_id in SITE_REGISTRY:
+        spec = module_specs.get(site_id)
+        if spec is None:
+            continue
+        module_name, class_name = spec
+        try:
+            module = import_module(module_name)
+        except ModuleNotFoundError as exc:
+            # Only skip a module that has not landed yet; propagate any real
+            # import error raised from inside an existing adapter module.
+            if exc.name != module_name:
+                raise
+            continue
+        factory = getattr(module, class_name, None)
+        if factory is not None:
+            available[site_id] = factory
+    return available
+
+
+def build_adapter_map(factories: dict[str, type]) -> dict[str, Any]:
+    """Instantiate one adapter per registry site, requiring full coverage.
+
+    Raises a clear error when a supported site has no adapter, so a missing
+    registration is caught at wiring time rather than surfacing as a runtime
+    dispatch failure.
+    """
+    from app.crawler.sites import SITE_REGISTRY
+
+    missing = [site_id for site_id in SITE_REGISTRY if site_id not in factories]
+    if missing:
+        raise RuntimeError(
+            "No crawler adapter is registered for supported site(s): "
+            + ", ".join(sorted(missing))
+        )
+    return {site_id: factories[site_id]() for site_id in SITE_REGISTRY}
+
+
+def build_adapters() -> dict[str, Any]:
+    """Build adapters for every registry site whose adapter module has landed."""
+    from app.crawler.sites import SITE_REGISTRY
+
+    factories = adapter_classes()
+    return {
+        site_id: factories[site_id]()
+        for site_id in SITE_REGISTRY
+        if site_id in factories
+    }
+
+
 def build_engine():
     """Build the production engine using the shared database and browser profile."""
-    from app.crawler.adapters.boss import BossZhipinAdapter
     from app.crawler.browser_remote import BrowserServiceSessionProvider
     from app.crawler.engine import CrawlEngine
     from app.crawler.repository import CrawlRepository
@@ -53,7 +119,7 @@ def build_engine():
     return CrawlEngine(
         CrawlRepository(SessionLocal, lease_seconds=_configured_lease_seconds()),
         BrowserServiceSessionProvider(),
-        {"boss": BossZhipinAdapter()},
+        build_adapters(),
     )
 
 

@@ -18,6 +18,7 @@ from app.models import SiteSession
 
 from .browser import BrowserSessionProvider
 from .browser_remote import _safe_url
+from .sites import allowed_hosts
 from .types import LoginFlow, LoginState
 
 _SITE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
@@ -230,7 +231,7 @@ def create_app(
         context = rpc_context(context_id, request)
         try:
             parsed = urlsplit(body.url)
-            if parsed.scheme != "https" or parsed.hostname not in {"www.zhipin.com", "zhipin.com"}:
+            if parsed.scheme != "https" or parsed.hostname not in allowed_hosts():
                 raise HTTPException(status_code=400, detail="Navigation target is not allowed.")
             await context.page.goto(body.url, wait_until="domcontentloaded", timeout=20000)
             return {"current_url": _safe_url(str(getattr(context.page, "url", "")))}
