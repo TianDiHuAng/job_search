@@ -13,12 +13,13 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
@@ -35,9 +36,27 @@ router = APIRouter(prefix="/api", tags=["crawler"])
 _SUPPORTED_SITES = {site.value for site in SiteId}
 _TERMINAL_STATUSES = {"completed", "failed", "cancelled"}
 _ACTIVE_STATUSES = {"queued", "running"}
-_SSE_POLL_SECONDS = 0.5
 _EVENT_KIND = re.compile(r"[^A-Za-z0-9_-]")
 _UNSET = object()
+
+# Bounds for crawl ``filters`` JSON so a caller cannot persist an unbounded or
+# deeply nested blob.
+_FILTERS_MAX_BYTES = 8192
+_FILTERS_MAX_DEPTH = 5
+_FILTERS_MAX_ITEMS = 100
+
+
+@dataclass(frozen=True)
+class SseLimits:
+    """Injectable SSE resource bounds (module-level default; tests override)."""
+
+    poll_interval: float = 0.5
+    heartbeat_interval: float = 15.0
+    idle_timeout: float = 30.0
+    max_lifetime: float = 300.0
+
+
+sse_limits = SseLimits()
 
 # Safe, fixed error messages. They never echo task/session internals.
 _ERR_SESSION_NOT_READY = "Site session is not ready."
@@ -67,6 +86,17 @@ def get_browser_provider() -> BrowserSessionProvider:
 def get_crawl_repository(session: Session = Depends(get_session)) -> CrawlRepository:
     """Bind the shared request session to the crawler repository."""
     return CrawlRepository(session)
+
+
+def get_session_factory() -> Any:
+    """Return a factory for short-lived sessions (overridable in tests).
+
+    SSE polling must not hold the request-scoped session for the whole stream,
+    so each poll opens and closes its own session from this factory.
+    """
+    from app.db import SessionLocal
+
+    return SessionLocal
 
 
 # ---------------------------------------------------------------------------
@@ -99,6 +129,16 @@ class PreferenceIn(BaseModel):
     degree: str | None = None
     remote_ok: bool = False
 
+    @model_validator(mode="after")
+    def _salary_range(self) -> "PreferenceIn":
+        if (
+            self.salary_min is not None
+            and self.salary_max is not None
+            and self.salary_min > self.salary_max
+        ):
+            raise ValueError("salary_min must be less than or equal to salary_max")
+        return self
+
 
 class PreferenceOut(BaseModel):
     target_roles: list[str]
@@ -117,6 +157,18 @@ class CrawlParamsIn(BaseModel):
     cities: list[str] = Field(default_factory=list)
     max_pages: int = Field(default=1, ge=1, le=100)
     filters: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("filters")
+    @classmethod
+    def _bounded_filters(cls, value: dict[str, Any]) -> dict[str, Any]:
+        try:
+            serialized = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+        except (TypeError, ValueError):
+            raise ValueError("filters must be JSON-serializable") from None
+        if len(serialized.encode("utf-8")) > _FILTERS_MAX_BYTES:
+            raise ValueError("filters is too large")
+        _check_json_bounds(value)
+        return value
 
 
 class CrawlTaskCreate(BaseModel):
@@ -295,6 +347,24 @@ def _contains(column: Any, term: str) -> Any:
     return func.lower(column).contains(term.casefold(), autoescape=True)
 
 
+def _check_json_bounds(value: Any, depth: int = 0) -> None:
+    """Reject overly deep or wide filter JSON before it is persisted."""
+    if depth > _FILTERS_MAX_DEPTH:
+        raise ValueError("filters is nested too deeply")
+    if isinstance(value, dict):
+        if len(value) > _FILTERS_MAX_ITEMS:
+            raise ValueError("filters has too many keys")
+        for item in value.values():
+            _check_json_bounds(item, depth + 1)
+    elif isinstance(value, (list, tuple)):
+        if len(value) > _FILTERS_MAX_ITEMS:
+            raise ValueError("filters has too many items")
+        for item in value:
+            _check_json_bounds(item, depth + 1)
+    elif isinstance(value, str) and len(value) > 2000:
+        raise ValueError("filters value is too long")
+
+
 def _login_payload(flow: Any) -> LoginFlowOut:
     """Select only fields allowed to cross the API boundary (never storage/cookies)."""
     return LoginFlowOut(
@@ -369,6 +439,11 @@ async def read_site_login(
     try:
         flow = await provider.get_login_flow(str(current_user.id), flow_id)
     except BrowserProviderError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_ERR_LOGIN_FLOW_NOT_FOUND)
+
+    # A flow id is only valid for the site it was issued for; never let a
+    # flow for one site be read (or mark a session ready) under another site.
+    if getattr(flow, "site", None) != site:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_ERR_LOGIN_FLOW_NOT_FOUND)
 
     if flow.state is LoginState.READY:
@@ -658,25 +733,52 @@ async def stream_crawl_task_events(
     task_id: int,
     request: Request,
     current_user: User = Depends(get_current_user),
-    session: Session = Depends(get_session),
+    session_factory: Any = Depends(get_session_factory),
 ) -> StreamingResponse:
-    # Authorize against the specific task owner before opening the stream.
-    _owned_task(session, task_id, current_user.id)
+    # Authorize against the specific task owner with a short-lived session, then
+    # never hold a request-scoped session for the lifetime of the stream.
+    with session_factory() as check_session:
+        _owned_task(check_session, task_id, current_user.id)
     last_sequence = _last_event_id(request)
+    limits = sse_limits
+
+    def _drain() -> tuple[list[str], int, str | None]:
+        with session_factory() as poll_session:
+            return _collect_events(poll_session, task_id, last_sequence)
 
     async def generate() -> Any:
         nonlocal last_sequence
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        last_activity = started
+        last_heartbeat = started
         while True:
-            chunks, last_sequence, task_status = _collect_events(session, task_id, last_sequence)
-            for chunk in chunks:
-                yield chunk
+            chunks, new_sequence, task_status = await asyncio.to_thread(_drain)
+            now = loop.time()
+            last_sequence = new_sequence
+            if chunks:
+                last_activity = now
+                for chunk in chunks:
+                    yield chunk
             if task_status is None or task_status in _TERMINAL_STATUSES:
                 # Drain any events committed together with the terminal status.
-                trailing, last_sequence, _ = _collect_events(session, task_id, last_sequence)
-                for chunk in trailing:
-                    yield chunk
+                trailing, new_sequence, _ = await asyncio.to_thread(_drain)
+                if trailing:
+                    last_sequence = new_sequence
+                    for chunk in trailing:
+                        yield chunk
                 return
-            await asyncio.sleep(_SSE_POLL_SECONDS)
+            if now - last_heartbeat >= limits.heartbeat_interval:
+                last_heartbeat = now
+                yield ": keep-alive\n\n"
+            if now - last_activity >= limits.idle_timeout:
+                yield 'event: idle\ndata: {"reason":"idle"}\n\n'
+                return
+            if now - started >= limits.max_lifetime:
+                yield 'event: timeout\ndata: {"reason":"max_lifetime"}\n\n'
+                return
+            remaining = limits.max_lifetime - (loop.time() - started)
+            await asyncio.sleep(max(0.0, min(limits.poll_interval, remaining)))
 
     return StreamingResponse(
         generate(),

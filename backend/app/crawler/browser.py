@@ -136,7 +136,7 @@ class BrowserSessionProvider:
             except Exception:
                 self._flows.pop((user, flow_id), None)
                 raise BrowserProviderError() from None
-        return LoginFlow(flow_id=flow_id, state=LoginState.NEEDS_LOGIN)
+        return LoginFlow(flow_id=flow_id, state=LoginState.NEEDS_LOGIN, site=site_name)
 
     async def get_login_flow(self, user_id: str, flow_id: str) -> LoginFlow:
         user = self._validate_part(user_id)
@@ -150,7 +150,7 @@ class BrowserSessionProvider:
             flow.state = LoginState.READY if result else LoginState.NEEDS_LOGIN
         except Exception:
             flow.state = LoginState.NEEDS_LOGIN
-        return LoginFlow(flow_id=flow_id, state=flow.state)
+        return LoginFlow(flow_id=flow_id, state=flow.state, site=flow.site)
 
     async def check_readiness(self) -> bool:
         """Keep a private headed Chromium probe alive and verify it responds."""

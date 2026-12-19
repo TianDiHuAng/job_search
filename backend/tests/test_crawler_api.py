@@ -11,7 +11,8 @@ from app.crawler.types import LoginFlow, LoginState
 from app.db import get_session
 from app.main import create_app
 from app.models import CrawlTask, CrawlTaskEvent, Job, SiteSession, User
-from app.routers.crawler import get_browser_provider
+from app.routers import crawler as crawler_module
+from app.routers.crawler import get_browser_provider, get_session_factory
 
 
 class FakeLoginProvider:
@@ -24,12 +25,16 @@ class FakeLoginProvider:
     async def begin_login(self, user_id: str, site: str) -> LoginFlow:
         flow_id = "opaque-flow-id"
         self.valid[(str(user_id), flow_id)] = site
-        return LoginFlow(flow_id=flow_id, state=LoginState.NEEDS_LOGIN)
+        return LoginFlow(flow_id=flow_id, state=LoginState.NEEDS_LOGIN, site=site)
 
     async def get_login_flow(self, user_id: str, flow_id: str) -> LoginFlow:
         if (str(user_id), flow_id) not in self.valid:
             raise BrowserProviderError()
-        return LoginFlow(flow_id=flow_id, state=self.state)
+        return LoginFlow(
+            flow_id=flow_id,
+            state=self.state,
+            site=self.valid[(str(user_id), flow_id)],
+        )
 
     def storage_ref_for_flow(self, user_id: str, flow_id: str) -> str:
         if (str(user_id), flow_id) not in self.valid or self.state is not LoginState.READY:
@@ -51,6 +56,9 @@ def api_fixture(engine, provider):
             yield session
 
     app.dependency_overrides[get_session] = override_get_session
+    app.dependency_overrides[get_session_factory] = lambda: (
+        lambda: Session(engine)
+    )
     app.dependency_overrides[get_browser_provider] = lambda: provider
     with TestClient(app) as test_client:
         yield test_client
@@ -343,3 +351,117 @@ def test_sse_without_last_event_id_replays_all_and_hides_other_users(api, auth, 
     assert "event: completed" in text
 
     assert api.get(f"/api/crawl-tasks/{task_id}/events", headers=other).status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Review fix round 1: SSE resource bounds, login-flow site binding, M2 bounds
+# ---------------------------------------------------------------------------
+
+
+def _seed_task(engine, user_id: int, *, status: str = "running") -> int:
+    with Session(engine) as session:
+        task = CrawlTask(user_id=user_id, site="boss", status=status, params={})
+        session.add(task)
+        session.commit()
+        session.refresh(task)
+        return task.id
+
+
+def test_login_flow_is_bound_to_its_issued_site(api, provider, auth, monkeypatch):
+    started = api.post("/api/site-sessions/boss/login", headers=auth)
+    flow_id = started.json()["flow_id"]
+
+    # Temporarily treat a second site as supported so we can request the boss
+    # flow id under a different site path.
+    monkeypatch.setattr(crawler_module, "_SUPPORTED_SITES", {"boss", "liepin"})
+    mismatch = api.get(f"/api/site-sessions/liepin/login/{flow_id}", headers=auth)
+    assert mismatch.status_code == 404
+    assert "storage_ref" not in mismatch.text
+    # The same flow is still readable under the site it was issued for.
+    assert api.get(f"/api/site-sessions/boss/login/{flow_id}", headers=auth).status_code == 200
+
+
+def test_create_task_rejects_oversized_or_deep_filters(api, auth, engine):
+    user_id = _user_id(api, auth)
+    _seed_session(engine, user_id)
+
+    deep: dict = {}
+    node = deep
+    for _ in range(8):
+        node["n"] = {}
+        node = node["n"]
+    too_deep = api.post(
+        "/api/crawl-tasks",
+        headers=auth,
+        json={"site": "boss", "params": {"max_pages": 1, "filters": deep}},
+    )
+    assert too_deep.status_code == 422
+
+    too_large = api.post(
+        "/api/crawl-tasks",
+        headers=auth,
+        json={"site": "boss", "params": {"max_pages": 1, "filters": {"q": "x" * 9000}}},
+    )
+    assert too_large.status_code == 422
+
+    # A small valid filters blob is still accepted.
+    assert _create_task(api, auth).status_code == 201
+
+
+def test_preference_rejects_inverted_salary_range(api, auth):
+    inverted = api.put(
+        "/api/preferences",
+        headers=auth,
+        json={"salary_min": 50000, "salary_max": 10000},
+    )
+    assert inverted.status_code == 422
+
+    valid = api.put(
+        "/api/preferences",
+        headers=auth,
+        json={"salary_min": 10000, "salary_max": 50000},
+    )
+    assert valid.status_code == 200
+    assert valid.json()["salary_min"] == 10000
+
+
+def test_sse_non_terminal_stream_ends_after_idle_timeout(api, auth, engine, monkeypatch):
+    user_id = _user_id(api, auth)
+    task_id = _seed_task(engine, user_id, status="running")
+    with Session(engine) as session:
+        session.add(CrawlTaskEvent(task_id=task_id, sequence=1, kind="started", message="go"))
+        session.commit()
+
+    monkeypatch.setattr(
+        crawler_module,
+        "sse_limits",
+        crawler_module.SseLimits(
+            poll_interval=0.01, heartbeat_interval=30.0, idle_timeout=0.15, max_lifetime=10.0
+        ),
+    )
+    with api.stream("GET", f"/api/crawl-tasks/{task_id}/events", headers=auth) as response:
+        assert response.status_code == 200
+        text = "".join(response.iter_text())
+
+    assert "id: 1" in text
+    assert "event: idle" in text
+    assert "event: completed" not in text
+
+
+def test_sse_emits_keepalive_heartbeats_and_bounded_lifetime(api, auth, engine, monkeypatch):
+    user_id = _user_id(api, auth)
+    task_id = _seed_task(engine, user_id, status="running")
+
+    monkeypatch.setattr(
+        crawler_module,
+        "sse_limits",
+        crawler_module.SseLimits(
+            poll_interval=0.01, heartbeat_interval=0.03, idle_timeout=30.0, max_lifetime=0.15
+        ),
+    )
+    with api.stream("GET", f"/api/crawl-tasks/{task_id}/events", headers=auth) as response:
+        assert response.status_code == 200
+        text = "".join(response.iter_text())
+
+    assert ": keep-alive" in text
+    assert "event: timeout" in text

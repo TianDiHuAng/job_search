@@ -90,3 +90,4 @@ class LoginFlow:
     state: LoginState = LoginState.NEEDS_LOGIN
     url: str | None = None
     message: str | None = None
+    site: str | None = None
