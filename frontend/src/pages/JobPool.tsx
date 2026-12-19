@@ -1,0 +1,746 @@
+/**
+ * Minimal job-pool page for the M3 crawler.
+ *
+ * Shows the Boss session status, a search/preference form, live crawl-task
+ * progress consumed over an authenticated fetch-SSE stream (with a polling
+ * fallback), pause/resume/cancel controls limited to legal transitions, and a
+ * paginated, filterable job list. All backend text is rendered as plain React
+ * text nodes — never raw HTML — and no session credentials are displayed.
+ */
+
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
+
+import {
+  beginSiteLogin,
+  cancelCrawlTask,
+  createCrawlTask,
+  getSiteLogin,
+  getPreferences,
+  listCrawlTasks,
+  listJobs,
+  listSiteSessions,
+  pauseCrawlTask,
+  putPreferences,
+  resumeCrawlTask,
+  streamCrawlTaskEvents,
+  type CrawlTask,
+  type CrawlTaskEvent,
+  type Job,
+  type JobPage,
+  type JobPreference,
+  type JobPreferencePayload,
+  type LoginFlow,
+  type SiteSession,
+  type TaskStatus,
+} from "../api/crawler";
+
+const SITE = "boss";
+const SITE_LABEL = "Boss 直聘";
+const PAGE_SIZE = 10;
+
+const SESSION_STATUS_LABELS: Record<string, string> = {
+  needs_login: "需要登录",
+  ready: "已就绪",
+  expired: "已过期",
+  error: "异常",
+};
+
+const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
+  queued: "排队中",
+  running: "进行中",
+  paused: "已暂停",
+  completed: "已完成",
+  failed: "失败",
+  cancelled: "已取消",
+};
+
+const TERMINAL: ReadonlySet<TaskStatus> = new Set<TaskStatus>([
+  "completed",
+  "failed",
+  "cancelled",
+]);
+
+function splitList(value: string): string[] {
+  return value
+    .split(/[,，、\s]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function parseNumber(value: string): number | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function errorMessage(reason: unknown, fallback: string): string {
+  if (
+    typeof reason === "object" &&
+    reason !== null &&
+    "response" in reason &&
+    typeof (reason as { response?: unknown }).response === "object" &&
+    (reason as { response?: { data?: unknown } }).response !== null
+  ) {
+    const data = (reason as { response: { data?: unknown } }).response.data;
+    if (typeof data === "object" && data !== null && "detail" in data) {
+      const detail = (data as { detail?: unknown }).detail;
+      if (typeof detail === "string" && detail.trim()) {
+        return detail;
+      }
+    }
+  }
+  return fallback;
+}
+
+function numberFrom(value: unknown): number {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return 0;
+}
+
+function jobSalary(job: Job): string {
+  if (job.salary_text) return job.salary_text;
+  if (job.salary_min != null || job.salary_max != null) {
+    const min = job.salary_min ?? "?";
+    const max = job.salary_max ?? "?";
+    const unit = job.salary_unit ?? "";
+    return `${min}-${max}${unit}`;
+  }
+  return "面议";
+}
+
+export default function JobPool() {
+  const [sessions, setSessions] = useState<SiteSession[] | null>(null);
+  const [loginFlow, setLoginFlow] = useState<LoginFlow | null>(null);
+  const [sessionBusy, setSessionBusy] = useState(false);
+
+  const [targetRoles, setTargetRoles] = useState("");
+  const [cities, setCities] = useState("");
+  const [salaryMin, setSalaryMin] = useState("");
+  const [salaryMax, setSalaryMax] = useState("");
+  const [jobType, setJobType] = useState("");
+  const [experienceLevel, setExperienceLevel] = useState("");
+  const [degree, setDegree] = useState("");
+  const [remoteOk, setRemoteOk] = useState(false);
+  const [maxPages, setMaxPages] = useState("1");
+  const [savingPrefs, setSavingPrefs] = useState(false);
+  const [creating, setCreating] = useState(false);
+
+  const [task, setTask] = useState<CrawlTask | null>(null);
+  const [streaming, setStreaming] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
+
+  const [jobsPage, setJobsPage] = useState<JobPage | null>(null);
+  const [jobsLoading, setJobsLoading] = useState(true);
+  const [offset, setOffset] = useState(0);
+  const [filterSite, setFilterSite] = useState("");
+  const [filterTitle, setFilterTitle] = useState("");
+  const [filterCompany, setFilterCompany] = useState("");
+  const [filterLocation, setFilterLocation] = useState("");
+
+  const [error, setError] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const streamAbort = useRef<AbortController | null>(null);
+
+  const loadJobs = useCallback(
+    async (nextOffset: number) => {
+      setJobsLoading(true);
+      try {
+        const page = await listJobs({
+          site: filterSite.trim() || undefined,
+          title: filterTitle.trim() || undefined,
+          company: filterCompany.trim() || undefined,
+          location: filterLocation.trim() || undefined,
+          limit: PAGE_SIZE,
+          offset: nextOffset,
+        });
+        setJobsPage(page);
+        setOffset(nextOffset);
+      } catch {
+        setError("岗位列表加载失败，请刷新重试。");
+      } finally {
+        setJobsLoading(false);
+      }
+    },
+    [filterSite, filterTitle, filterCompany, filterLocation],
+  );
+
+  const applyPreference = useCallback((pref: JobPreference) => {
+    setTargetRoles(pref.target_roles.join(", "));
+    setCities(pref.cities.join(", "));
+    setSalaryMin(pref.salary_min != null ? String(pref.salary_min) : "");
+    setSalaryMax(pref.salary_max != null ? String(pref.salary_max) : "");
+    setJobType(pref.job_type ?? "");
+    setExperienceLevel(pref.experience_level ?? "");
+    setDegree(pref.degree ?? "");
+    setRemoteOk(Boolean(pref.remote_ok));
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([listSiteSessions(), getPreferences(), listCrawlTasks()])
+      .then(([loadedSessions, pref, tasks]) => {
+        if (cancelled) return;
+        setSessions(loadedSessions);
+        applyPreference(pref);
+        const active = tasks.find((item) => !TERMINAL.has(item.status));
+        setTask(active ?? tasks[0] ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setError("初始化数据加载失败，请刷新重试。");
+        }
+      });
+    void loadJobs(0);
+    return () => {
+      cancelled = true;
+    };
+    // Filters are applied explicitly; initial load only runs once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(
+    () => () => {
+      streamAbort.current?.abort();
+    },
+    [],
+  );
+
+  const bossSession = sessions?.find((item) => item.site === SITE) ?? null;
+
+  const subscribeToTask = useCallback((taskId: number) => {
+    streamAbort.current?.abort();
+    const controller = new AbortController();
+    streamAbort.current = controller;
+    setStreaming(true);
+    void streamCrawlTaskEvents(
+      taskId,
+      {
+        onEvent: (event: CrawlTaskEvent) => {
+          if (event.kind === "progress" && event.payload) {
+            const progress = event.payload.progress;
+            const stats = event.payload.stats;
+            setTask((prev) =>
+              prev && prev.id === taskId
+                ? {
+                    ...prev,
+                    status: "running",
+                    progress:
+                      progress && typeof progress === "object"
+                        ? (progress as Record<string, unknown>)
+                        : prev.progress,
+                    stats:
+                      stats && typeof stats === "object"
+                        ? (stats as Record<string, unknown>)
+                        : prev.stats,
+                  }
+                : prev,
+            );
+          }
+        },
+        onTask: (snapshot: CrawlTask) => {
+          setTask((prev) => (prev && prev.id === snapshot.id ? snapshot : prev));
+        },
+        onTerminal: (status: TaskStatus) => {
+          setStreaming(false);
+          setTask((prev) => (prev ? { ...prev, status } : prev));
+          void loadJobs(offset);
+        },
+        onError: () => {
+          setStatusMessage("实时进度连接中断，已切换为轮询。");
+        },
+      },
+      { signal: controller.signal },
+    ).finally(() => {
+      if (!controller.signal.aborted) {
+        setStreaming(false);
+      }
+    });
+  }, [loadJobs, offset]);
+
+  async function handleSavePreferences(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSavingPrefs(true);
+    setError(null);
+    setStatusMessage(null);
+    const payload: JobPreferencePayload = {
+      target_roles: splitList(targetRoles),
+      cities: splitList(cities),
+      salary_min: parseNumber(salaryMin),
+      salary_max: parseNumber(salaryMax),
+      job_type: jobType.trim() || null,
+      experience_level: experienceLevel.trim() || null,
+      degree: degree.trim() || null,
+      remote_ok: remoteOk,
+    };
+    try {
+      const saved = await putPreferences(payload);
+      applyPreference(saved);
+      setStatusMessage("求职偏好已保存。");
+    } catch (reason) {
+      setError(errorMessage(reason, "求职偏好保存失败，请重试。"));
+    } finally {
+      setSavingPrefs(false);
+    }
+  }
+
+  async function handleCreateTask() {
+    setCreating(true);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const created = await createCrawlTask({
+        site: SITE,
+        params: {
+          keywords: splitList(targetRoles),
+          cities: splitList(cities),
+          max_pages: Math.max(1, Math.min(100, Number(maxPages) || 1)),
+          filters: {
+            salary_min: parseNumber(salaryMin),
+            salary_max: parseNumber(salaryMax),
+            job_type: jobType.trim() || null,
+            experience_level: experienceLevel.trim() || null,
+            degree: degree.trim() || null,
+            remote_ok: remoteOk,
+          },
+        },
+      });
+      setTask(created);
+      setStatusMessage("爬取任务已创建。");
+      subscribeToTask(created.id);
+      void loadJobs(offset);
+    } catch (reason) {
+      setError(errorMessage(reason, "爬取任务创建失败，请确认会话已就绪后重试。"));
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function handleTaskAction(action: "pause" | "resume" | "cancel") {
+    if (!task) return;
+    setActionBusy(true);
+    setError(null);
+    try {
+      if (action === "pause") {
+        streamAbort.current?.abort();
+        setStreaming(false);
+        setTask(await pauseCrawlTask(task.id));
+      } else if (action === "resume") {
+        const resumed = await resumeCrawlTask(task.id);
+        setTask(resumed);
+        subscribeToTask(resumed.id);
+      } else {
+        streamAbort.current?.abort();
+        setStreaming(false);
+        setTask(await cancelCrawlTask(task.id));
+        void loadJobs(offset);
+      }
+    } catch (reason) {
+      setError(errorMessage(reason, "任务操作失败，请重试。"));
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleBeginLogin() {
+    setSessionBusy(true);
+    setError(null);
+    try {
+      const flow = await beginSiteLogin(SITE);
+      setLoginFlow(flow);
+      const refreshed = await listSiteSessions();
+      setSessions(refreshed);
+    } catch (reason) {
+      setError(errorMessage(reason, "登录流程启动失败，请重试。"));
+    } finally {
+      setSessionBusy(false);
+    }
+  }
+
+  async function handleRefreshLogin() {
+    if (!loginFlow) return;
+    setSessionBusy(true);
+    setError(null);
+    try {
+      const flow = await getSiteLogin(SITE, loginFlow.flow_id);
+      setLoginFlow(flow);
+      const refreshed = await listSiteSessions();
+      setSessions(refreshed);
+    } catch (reason) {
+      setError(errorMessage(reason, "登录状态读取失败，请重试。"));
+    } finally {
+      setSessionBusy(false);
+    }
+  }
+
+  function handleFilterSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void loadJobs(0);
+  }
+
+  const pagesCompleted = task ? numberFrom(task.progress?.pages_completed) : 0;
+  const jobsSaved = task ? numberFrom(task.stats?.jobs_saved) : 0;
+  const canPause = task ? task.status === "queued" || task.status === "running" : false;
+  const canResume = task ? task.status === "paused" : false;
+  const canCancel = task ? !TERMINAL.has(task.status) : false;
+
+  const total = jobsPage?.total ?? 0;
+  const currentPage = Math.floor(offset / PAGE_SIZE) + 1;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  return (
+    <div className="min-h-screen bg-slate-100">
+      <header className="border-b border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
+          <div className="flex items-center gap-3">
+            <Link to="/" className="text-sm text-slate-500 hover:text-slate-900">
+              ← 返回列表
+            </Link>
+            <span className="text-slate-300">|</span>
+            <span className="text-lg font-semibold text-slate-900">岗位池</span>
+          </div>
+          {sessions ? (
+            <span className="text-sm text-slate-600">
+              {SITE_LABEL}：{SESSION_STATUS_LABELS[bossSession?.status ?? "needs_login"] ?? "未知"}
+            </span>
+          ) : null}
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-5xl space-y-6 px-6 py-8">
+        {error ? (
+          <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            {error}
+          </p>
+        ) : null}
+        {statusMessage ? (
+          <p role="status" className="text-sm text-emerald-700">
+            {statusMessage}
+          </p>
+        ) : null}
+
+        <section className="rounded-xl border border-slate-200 bg-white p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">站点会话</h2>
+              <p className="mt-1 text-sm text-slate-500">
+                {SITE_LABEL}：{SESSION_STATUS_LABELS[bossSession?.status ?? "needs_login"] ?? "未知"}
+                {bossSession?.last_error ? `（${bossSession.last_error}）` : ""}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleBeginLogin()}
+                disabled={sessionBusy}
+                className="rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+              >
+                {sessionBusy ? "处理中…" : "登录 Boss"}
+              </button>
+              {loginFlow ? (
+                <button
+                  type="button"
+                  onClick={() => void handleRefreshLogin()}
+                  disabled={sessionBusy}
+                  className="rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                >
+                  刷新登录状态
+                </button>
+              ) : null}
+            </div>
+          </div>
+          {loginFlow ? (
+            <p className="mt-3 text-sm text-slate-600">
+              登录流程状态：{loginFlow.state}
+              {loginFlow.message ? `（${loginFlow.message}）` : ""}
+            </p>
+          ) : null}
+        </section>
+
+        <section className="rounded-xl border border-slate-200 bg-white p-6">
+          <h2 className="text-base font-semibold text-slate-900">搜索与偏好</h2>
+          <form className="mt-4 grid gap-4 sm:grid-cols-2" onSubmit={handleSavePreferences}>
+            <label className="block">
+              <span className="mb-1 block text-sm text-slate-700">目标职位（逗号分隔）</span>
+              <input
+                aria-label="目标职位"
+                type="text"
+                value={targetRoles}
+                onChange={(event) => setTargetRoles(event.target.value)}
+                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                placeholder="前端工程师, 后端工程师"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-sm text-slate-700">目标城市（逗号分隔）</span>
+              <input
+                aria-label="目标城市"
+                type="text"
+                value={cities}
+                onChange={(event) => setCities(event.target.value)}
+                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                placeholder="上海, 北京"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-sm text-slate-700">最低薪资</span>
+              <input
+                aria-label="最低薪资"
+                type="number"
+                value={salaryMin}
+                onChange={(event) => setSalaryMin(event.target.value)}
+                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-sm text-slate-700">最高薪资</span>
+              <input
+                aria-label="最高薪资"
+                type="number"
+                value={salaryMax}
+                onChange={(event) => setSalaryMax(event.target.value)}
+                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-sm text-slate-700">职位类型</span>
+              <input
+                aria-label="职位类型"
+                type="text"
+                value={jobType}
+                onChange={(event) => setJobType(event.target.value)}
+                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                placeholder="全职"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-sm text-slate-700">经验要求</span>
+              <input
+                aria-label="经验要求"
+                type="text"
+                value={experienceLevel}
+                onChange={(event) => setExperienceLevel(event.target.value)}
+                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                placeholder="3-5年"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-sm text-slate-700">学历要求</span>
+              <input
+                aria-label="学历要求"
+                type="text"
+                value={degree}
+                onChange={(event) => setDegree(event.target.value)}
+                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                placeholder="本科"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-sm text-slate-700">最大页数</span>
+              <input
+                aria-label="最大页数"
+                type="number"
+                min={1}
+                max={100}
+                value={maxPages}
+                onChange={(event) => setMaxPages(event.target.value)}
+                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="flex items-center gap-2 text-sm text-slate-700">
+              <input
+                aria-label="远程优先"
+                type="checkbox"
+                checked={remoteOk}
+                onChange={(event) => setRemoteOk(event.target.checked)}
+              />
+              优先远程职位
+            </label>
+            <div className="flex items-end gap-3 sm:col-span-2">
+              <button
+                type="submit"
+                disabled={savingPrefs}
+                className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+              >
+                {savingPrefs ? "保存中…" : "保存偏好"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCreateTask()}
+                disabled={creating}
+                className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-60"
+              >
+                {creating ? "创建中…" : "开始爬取"}
+              </button>
+            </div>
+          </form>
+        </section>
+
+        {task ? (
+          <section className="rounded-xl border border-slate-200 bg-white p-6" data-testid="task-panel">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">任务进度</h2>
+                <p className="mt-1 text-sm text-slate-600">
+                  状态：{TASK_STATUS_LABELS[task.status]}
+                  {streaming ? " · 实时更新中" : ""}
+                </p>
+                <p className="mt-1 text-sm text-slate-600">
+                  已完成 {pagesCompleted} 页，已保存 {jobsSaved} 个岗位
+                </p>
+                {task.error_message ? (
+                  <p className="mt-1 text-sm text-red-600">{task.error_message}</p>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {canPause ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleTaskAction("pause")}
+                    disabled={actionBusy}
+                    className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                  >
+                    暂停
+                  </button>
+                ) : null}
+                {canResume ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleTaskAction("resume")}
+                    disabled={actionBusy}
+                    className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                  >
+                    继续
+                  </button>
+                ) : null}
+                {canCancel ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleTaskAction("cancel")}
+                    disabled={actionBusy}
+                    className="rounded-md border border-red-300 px-4 py-2 text-sm text-red-700 hover:bg-red-50 disabled:opacity-60"
+                  >
+                    取消任务
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          </section>
+        ) : null}
+
+        <section className="rounded-xl border border-slate-200 bg-white p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-base font-semibold text-slate-900">岗位列表</h2>
+            <span className="text-sm text-slate-500">共 {total} 个岗位</span>
+          </div>
+
+          <form className="mt-4 grid gap-3 sm:grid-cols-5" onSubmit={handleFilterSubmit}>
+            <input
+              aria-label="岗位站点"
+              type="text"
+              value={filterSite}
+              onChange={(event) => setFilterSite(event.target.value)}
+              className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+              placeholder="站点"
+            />
+            <input
+              aria-label="岗位关键词"
+              type="text"
+              value={filterTitle}
+              onChange={(event) => setFilterTitle(event.target.value)}
+              className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+              placeholder="职位"
+            />
+            <input
+              aria-label="公司"
+              type="text"
+              value={filterCompany}
+              onChange={(event) => setFilterCompany(event.target.value)}
+              className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+              placeholder="公司"
+            />
+            <input
+              aria-label="城市"
+              type="text"
+              value={filterLocation}
+              onChange={(event) => setFilterLocation(event.target.value)}
+              className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+              placeholder="城市"
+            />
+            <button
+              type="submit"
+              className="rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
+            >
+              筛选
+            </button>
+          </form>
+
+          {jobsLoading ? (
+            <p className="mt-4 text-sm text-slate-500">加载中…</p>
+          ) : !jobsPage || jobsPage.items.length === 0 ? (
+            <div className="mt-4 rounded-lg border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
+              还没有岗位，创建爬取任务后即可在此查看。
+            </div>
+          ) : (
+            <ul className="mt-4 space-y-3">
+              {jobsPage.items.map((job) => (
+                <li key={job.id} className="rounded-lg border border-slate-200 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium text-slate-900">{job.title}</span>
+                    <span className="text-sm text-emerald-700">{jobSalary(job)}</span>
+                  </div>
+                  <p className="mt-1 text-sm text-slate-600">
+                    {job.company}
+                    {job.city ? ` · ${job.city}` : ""}
+                    {job.experience_text ? ` · ${job.experience_text}` : ""}
+                    {job.degree_text ? ` · ${job.degree_text}` : ""}
+                  </p>
+                  {job.tags.length > 0 ? (
+                    <p className="mt-2 flex flex-wrap gap-2">
+                      {job.tags.map((tag, index) => (
+                        <span
+                          key={`${job.id}-tag-${index}`}
+                          className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </p>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="mt-4 flex items-center justify-between text-sm text-slate-600">
+            <button
+              type="button"
+              onClick={() => void loadJobs(Math.max(0, offset - PAGE_SIZE))}
+              disabled={offset <= 0}
+              className="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40"
+            >
+              上一页
+            </button>
+            <span>
+              第 {currentPage} / {totalPages} 页
+            </span>
+            <button
+              type="button"
+              onClick={() => void loadJobs(offset + PAGE_SIZE)}
+              disabled={offset + PAGE_SIZE >= total}
+              className="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40"
+            >
+              下一页
+            </button>
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}
