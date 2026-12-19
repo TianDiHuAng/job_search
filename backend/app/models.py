@@ -193,3 +193,57 @@ class CrawlTaskEvent(Base, table=True):
     message: str
     payload: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
     created_at: datetime = Field(default_factory=_utcnow)
+
+
+class MatchReport(Base, table=True):
+    """A deterministic, explainable match report for one job and resume.
+
+    A report belongs to a user and is keyed by (user, job, resume) so
+    re-matching the same triplet upserts a single row instead of accumulating
+    duplicates. ``dimensions`` stores per-dimension ``{score, weight, detail}``
+    values; the skill/reason/gap JSON columns hold bounded, human-readable text.
+    """
+
+    __tablename__ = "match_reports"
+    __table_args__ = (
+        CheckConstraint(
+            "score >= 0 AND score <= 100", name="ck_match_report_score_range"
+        ),
+        CheckConstraint(
+            "verdict IN ('strong', 'good', 'fair', 'weak')",
+            name="ck_match_report_verdict",
+        ),
+        CheckConstraint(
+            "engine IN ('rules', 'llm', 'hybrid')", name="ck_match_report_engine"
+        ),
+        UniqueConstraint(
+            "user_id", "job_id", "resume_id", name="uq_match_report_user_job_resume"
+        ),
+        Index("ix_match_reports_user_score", "user_id", "score"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="users.id", index=True)
+    job_id: int = Field(foreign_key="jobs.id", index=True)
+    resume_id: int = Field(foreign_key="resumes.id", index=True)
+    score: int
+    verdict: str = Field(default="weak")
+    dimensions: dict[str, Any] = Field(
+        default_factory=dict, sa_column=Column(JSON, nullable=False)
+    )
+    matched_skills: list[str] = Field(
+        default_factory=list, sa_column=Column(JSON, nullable=False)
+    )
+    missing_skills: list[str] = Field(
+        default_factory=list, sa_column=Column(JSON, nullable=False)
+    )
+    reasons: list[str] = Field(
+        default_factory=list, sa_column=Column(JSON, nullable=False)
+    )
+    gaps: list[str] = Field(
+        default_factory=list, sa_column=Column(JSON, nullable=False)
+    )
+    engine: str = Field(default="rules")
+    model: str | None = Field(default=None)
+    created_at: datetime = Field(default_factory=_utcnow)
+    updated_at: datetime = Field(default_factory=_utcnow)

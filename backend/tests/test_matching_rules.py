@@ -1,0 +1,324 @@
+"""Focused tests for the M4 rules-based scorer and the ``MatchReport`` model.
+
+These tests are fully deterministic and need no LLM or network: they exercise
+the SQLModel table shape (columns, defaults, unique constraint) and the pure
+``score_match`` function (overlap/disjoint verdicts, missing-signal neutrality,
+repeatability, bounded skill lists and CJK token handling).
+"""
+
+from __future__ import annotations
+
+import pytest
+from sqlalchemy.exc import IntegrityError
+
+from app.matching.rules import RuleScore, score_match
+from app.models import Job, JobPreference, MatchReport, Resume, User
+
+
+def _add_user(session, email: str) -> User:
+    user = User(email=email, password_hash="test")
+    session.add(user)
+    session.commit()
+    session.refresh(user)
+    return user
+
+
+def _add_job(session, user_id: int, **overrides) -> Job:
+    base = dict(
+        user_id=user_id,
+        site="boss",
+        external_id="ext-1",
+        url="https://example.test/jobs/1",
+        title="Python Developer",
+        company="Example",
+        tags=["Python", "SQL"],
+        jd="Python SQL backend",
+        city="Shanghai",
+    )
+    base.update(overrides)
+    job = Job(**base)
+    session.add(job)
+    session.commit()
+    session.refresh(job)
+    return job
+
+
+def _add_resume(session, user_id: int, data: dict | None = None) -> Resume:
+    resume = Resume(user_id=user_id, data=data or {})
+    session.add(resume)
+    session.commit()
+    session.refresh(resume)
+    return resume
+
+
+def _overlapping_resume() -> dict:
+    return {
+        "basics": {"headline": "Python Developer"},
+        "summary": "",
+        "skills": [
+            {"name": "Python", "keywords": ["SQL", "Django"]},
+            {"name": "REST"},
+        ],
+    }
+
+
+def _disjoint_resume() -> dict:
+    return {"skills": [{"name": "Python"}, {"name": "SQL"}]}
+
+
+def _plain_job(**overrides) -> Job:
+    base = dict(
+        user_id=1,
+        site="boss",
+        url="https://example.test/jobs/1",
+        title="Python Developer",
+        company="Example",
+        tags=["Python", "SQL"],
+        jd="Python SQL backend",
+        city="Shanghai",
+    )
+    base.update(overrides)
+    return Job(**base)
+
+
+# ---------------------------------------------------------------------------
+# Model columns / defaults / constraints
+# ---------------------------------------------------------------------------
+
+
+def test_match_report_table_columns_are_registered():
+    assert MatchReport.__tablename__ == "match_reports"
+    columns = set(MatchReport.__table__.columns.keys())
+    assert {
+        "id",
+        "user_id",
+        "job_id",
+        "resume_id",
+        "score",
+        "verdict",
+        "dimensions",
+        "matched_skills",
+        "missing_skills",
+        "reasons",
+        "gaps",
+        "engine",
+        "model",
+        "created_at",
+        "updated_at",
+    } <= columns
+
+
+def test_match_report_persists_with_defaults(session):
+    user = _add_user(session, "match-model@example.com")
+    job = _add_job(session, user.id)
+    resume = _add_resume(session, user.id)
+
+    report = MatchReport(
+        user_id=user.id,
+        job_id=job.id,
+        resume_id=resume.id,
+        score=72,
+        verdict="good",
+    )
+    session.add(report)
+    session.commit()
+    session.refresh(report)
+
+    assert report.id is not None
+    assert report.dimensions == {}
+    assert report.matched_skills == []
+    assert report.missing_skills == []
+    assert report.reasons == []
+    assert report.gaps == []
+    assert report.engine == "rules"
+    assert report.model is None
+    assert report.created_at is not None
+    assert report.updated_at is not None
+
+
+def test_match_report_json_fields_have_independent_defaults():
+    first = MatchReport(user_id=1, job_id=1, resume_id=1, score=50, verdict="fair")
+    second = MatchReport(user_id=2, job_id=1, resume_id=1, score=60, verdict="good")
+
+    assert first.dimensions == {} and second.dimensions == {}
+    assert first.dimensions is not second.dimensions
+    assert first.matched_skills is not second.matched_skills
+    assert first.missing_skills is not second.missing_skills
+    assert first.reasons is not second.reasons
+    assert first.gaps is not second.gaps
+
+
+def test_match_report_is_unique_per_user_job_resume(session):
+    user = _add_user(session, "match-unique@example.com")
+    job = _add_job(session, user.id)
+    resume = _add_resume(session, user.id)
+
+    session.add(
+        MatchReport(
+            user_id=user.id, job_id=job.id, resume_id=resume.id, score=50, verdict="fair"
+        )
+    )
+    session.commit()
+
+    session.add(
+        MatchReport(
+            user_id=user.id, job_id=job.id, resume_id=resume.id, score=60, verdict="good"
+        )
+    )
+    with pytest.raises(IntegrityError):
+        session.commit()
+    session.rollback()
+
+
+# ---------------------------------------------------------------------------
+# Score contract: overlap -> strong, disjoint -> weak
+# ---------------------------------------------------------------------------
+
+
+def test_score_match_overlapping_scores_strong():
+    job = _plain_job(
+        title="Python Developer",
+        tags=["Python", "SQL", "Django"],
+        jd="Python SQL Django REST",
+    )
+    result = score_match(job, _overlapping_resume(), None)
+
+    assert isinstance(result, RuleScore)
+    assert result.score >= 80
+    assert result.verdict == "strong"
+    assert {"Python", "SQL", "Django", "REST"} & set(result.matched_skills)
+    assert result.missing_skills == []
+    assert 0 <= result.score <= 100
+
+
+def test_score_match_disjoint_scores_weak():
+    job = _plain_job(
+        title="Registered Nurse",
+        tags=["Nursing", "Patient Care"],
+        jd="Provide patient care",
+        city=None,
+    )
+    result = score_match(job, _disjoint_resume(), None)
+
+    assert result.score < 40
+    assert result.verdict == "weak"
+    assert result.matched_skills == []
+    assert result.missing_skills  # job tokens the resume does not cover
+
+
+# ---------------------------------------------------------------------------
+# Missing-signal neutrality and insufficient data
+# ---------------------------------------------------------------------------
+
+
+def test_score_match_missing_signals_are_neutral():
+    job = _plain_job(
+        title="Data Analyst",
+        tags=["SQL"],
+        jd="SQL analytics",
+        city=None,
+        salary_min=None,
+        salary_max=None,
+        exp_level=None,
+        experience_text=None,
+        degree_level=None,
+        degree_text=None,
+    )
+    result = score_match(job, {"skills": [{"name": "Python"}]}, None)
+
+    for name in ("experience", "education", "salary", "location", "remote"):
+        assert result.dimensions[name]["score"] is None, name
+    assert result.dimensions["skills"]["score"] is not None
+    assert result.dimensions["skills"]["weight"] == 0.35
+
+
+def test_score_match_with_no_signal_is_zero_weak_with_reason():
+    job = _plain_job(title="", company="", tags=[], jd=None, city=None)
+    result = score_match(job, {}, None)
+
+    assert result.score == 0
+    assert result.verdict == "weak"
+    assert any("数据不足" in reason for reason in result.reasons)
+
+
+# ---------------------------------------------------------------------------
+# Determinism, bounds and CJK handling
+# ---------------------------------------------------------------------------
+
+
+def test_score_match_is_deterministic():
+    job = _plain_job(tags=["Python", "SQL"], jd="Python SQL data")
+    resume = _overlapping_resume()
+
+    first = score_match(job, resume, None)
+    second = score_match(job, resume, None)
+
+    assert first == second
+    assert first.score == second.score
+    assert first.dimensions == second.dimensions
+
+
+def test_score_match_skills_lists_are_bounded():
+    job = _plain_job(
+        title="Engineer",
+        tags=[f"skill{i}" for i in range(60)] + [f"extra{i}" for i in range(60)],
+        jd=" ".join(f"jdterm{i}" for i in range(60)),
+        city=None,
+    )
+    resume = {"skills": [{"name": f"skill{i}"} for i in range(60)]}
+
+    result = score_match(job, resume, None)
+
+    assert len(result.matched_skills) <= 20
+    assert len(result.missing_skills) <= 20
+    assert 0 <= result.score <= 100
+
+
+def test_score_match_handles_cjk_tokens():
+    job = _plain_job(
+        title="后端开发工程师",
+        company="示例公司",
+        tags=["Python", "数据库"],
+        jd="负责后端开发与数据库设计",
+        city=None,
+    )
+    resume = {"skills": [{"name": "后端开发", "keywords": ["Python", "数据库"]}]}
+
+    result = score_match(job, resume, None)
+
+    assert result.matched_skills
+    assert any(
+        "Python" in skill or "后端" in skill or "数据库" in skill
+        for skill in result.matched_skills
+    )
+    assert result.score > 0
+    assert 0 <= result.score <= 100
+
+
+# ---------------------------------------------------------------------------
+# Individual dimensions with signals
+# ---------------------------------------------------------------------------
+
+
+def test_salary_dimension_compares_to_preference():
+    job = _plain_job(tags=["Python"], jd="Python", salary_min=20000, salary_max=30000)
+    preference = JobPreference(user_id=1, salary_min=20000, salary_max=40000)
+    result = score_match(job, {"skills": [{"name": "Python"}]}, preference)
+
+    assert result.dimensions["salary"]["score"] is not None
+
+
+def test_location_dimension_matches_city():
+    job = _plain_job(tags=["Python"], jd="Python", city="上海")
+    preference = JobPreference(user_id=1, cities=["上海"])
+    result = score_match(job, {"skills": [{"name": "Python"}]}, preference)
+
+    assert result.dimensions["location"]["score"] == 100
+
+
+def test_remote_dimension_detects_remote_support():
+    job = _plain_job(tags=["Python"], jd="Python, remote friendly role")
+    preference = JobPreference(user_id=1, remote_ok=True)
+    result = score_match(job, {"skills": [{"name": "Python"}]}, preference)
+
+    assert result.dimensions["remote"]["score"] == 100
