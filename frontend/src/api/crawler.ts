@@ -16,6 +16,25 @@ const API_BASE = "/api";
 
 export type SessionStatus = "needs_login" | "ready" | "expired" | "error";
 
+/** One selectable crawl site (generic id + human label). */
+export interface SiteOption {
+  id: string;
+  label: string;
+}
+
+/**
+ * Supported crawl sites, mirroring the backend `SITE_REGISTRY`
+ * (boss/liepin/shixiseng). Boss stays first so it remains the default.
+ */
+export const SUPPORTED_SITES: readonly SiteOption[] = [
+  { id: "boss", label: "Boss 直聘" },
+  { id: "liepin", label: "猎聘" },
+  { id: "shixiseng", label: "实习僧" },
+];
+
+/** Default selected site (existing behavior: Boss). */
+export const DEFAULT_SITE = "boss";
+
 export type TaskStatus =
   | "queued"
   | "running"
@@ -138,8 +157,11 @@ export interface JobFilters {
 // Sessions / login
 // ---------------------------------------------------------------------------
 
-export async function listSiteSessions(): Promise<SiteSession[]> {
-  const { data } = await api.get<SiteSession[]>("/site-sessions");
+export async function listSiteSessions(site?: string): Promise<SiteSession[]> {
+  const { data } = await api.get<SiteSession[]>(
+    "/site-sessions",
+    site ? { params: { site } } : undefined,
+  );
   return data;
 }
 

@@ -147,6 +147,8 @@ let root: Root;
 
 interface ApiSetup {
   sessions?: unknown[];
+  /** Per-site session lists returned when `listSiteSessions(site)` asks for a site. */
+  sessionsBySite?: Record<string, unknown[]>;
   preference?: unknown;
   tasks?: unknown[];
   jobsPage?: unknown;
@@ -156,42 +158,53 @@ interface ApiSetup {
 }
 
 function installApi(setup: ApiSetup = {}): void {
-  mocks.get.mockImplementation(async (url: string) => {
-    if (url === "/site-sessions") {
-      return { data: setup.sessions ?? [{ site: "boss", status: "ready", last_error: null, updated_at: null }] };
-    }
-    if (url === "/preferences") {
-      return { data: setup.preference ?? PREFERENCE };
-    }
-    if (url === "/crawl-tasks") {
-      return { data: setup.tasks ?? [] };
-    }
-    if (url.startsWith("/crawl-tasks/")) {
-      const id = Number(url.split("/")[2]);
-      return { data: setup.taskById?.[id] ?? { ...TASK, id } };
-    }
-    if (url === "/jobs" || url.startsWith("/jobs?")) {
-      return { data: setup.jobsPage ?? EMPTY_PAGE };
-    }
-    if (url === "/matches") {
-      const page =
-        typeof setup.matchesPage === "function"
-          ? (setup.matchesPage as () => unknown)()
-          : setup.matchesPage ?? { items: [], total: 0, limit: 100, offset: 0 };
-      return { data: page };
-    }
-    if (url.startsWith("/jobs/") && url.endsWith("/match")) {
-      const id = Number(url.split("/")[2]);
-      const report = setup.jobMatchById?.[id];
-      if (report) {
-        return { data: report };
+  mocks.get.mockImplementation(
+    async (url: string, config?: { params?: Record<string, unknown> }) => {
+      if (url === "/site-sessions") {
+        const requestedSite =
+          typeof config?.params?.site === "string" ? config.params.site : null;
+        const perSite = requestedSite ? setup.sessionsBySite?.[requestedSite] : undefined;
+        return {
+          data:
+            perSite ??
+            setup.sessions ?? [
+              { site: "boss", status: "ready", last_error: null, updated_at: null },
+            ],
+        };
       }
-      return Promise.reject({
-        response: { status: 404, data: { detail: "Match report not found." } },
-      });
-    }
-    return { data: {} };
-  });
+      if (url === "/preferences") {
+        return { data: setup.preference ?? PREFERENCE };
+      }
+      if (url === "/crawl-tasks") {
+        return { data: setup.tasks ?? [] };
+      }
+      if (url.startsWith("/crawl-tasks/")) {
+        const id = Number(url.split("/")[2]);
+        return { data: setup.taskById?.[id] ?? { ...TASK, id } };
+      }
+      if (url === "/jobs" || url.startsWith("/jobs?")) {
+        return { data: setup.jobsPage ?? EMPTY_PAGE };
+      }
+      if (url === "/matches") {
+        const page =
+          typeof setup.matchesPage === "function"
+            ? (setup.matchesPage as () => unknown)()
+            : setup.matchesPage ?? { items: [], total: 0, limit: 100, offset: 0 };
+        return { data: page };
+      }
+      if (url.startsWith("/jobs/") && url.endsWith("/match")) {
+        const id = Number(url.split("/")[2]);
+        const report = setup.jobMatchById?.[id];
+        if (report) {
+          return { data: report };
+        }
+        return Promise.reject({
+          response: { status: 404, data: { detail: "Match report not found." } },
+        });
+      }
+      return { data: {} };
+    },
+  );
 }
 
 /** Build a fake fetch Response whose body yields the given string chunks. */
@@ -837,4 +850,156 @@ test("shows a safe message when preparing an application fails", async () => {
   expect(container.textContent).not.toContain("boom");
   expect(container.querySelector("img")).toBeNull();
   expect(container.querySelector('[data-testid="location"]')?.textContent).toBe("/");
+});
+
+// ---------------------------------------------------------------------------
+// M7 multi-site selection
+// ---------------------------------------------------------------------------
+
+const SITE_SESSIONS = [
+  { site: "boss", status: "ready", last_error: null, updated_at: null },
+  { site: "liepin", status: "needs_login", last_error: null, updated_at: null },
+  { site: "shixiseng", status: "expired", last_error: "会话已过期", updated_at: null },
+];
+
+test("defaults to boss and lists every supported crawl site", async () => {
+  installApi({ sessions: SITE_SESSIONS });
+
+  await renderPage();
+
+  // Boss is the default selected site and its session status is shown.
+  expect(container.textContent).toContain("Boss 直聘");
+  expect(container.textContent).toContain("已就绪");
+  // Every supported site is a selectable label.
+  expect(maybeButton("Boss 直聘")).toBeTruthy();
+  expect(maybeButton("猎聘")).toBeTruthy();
+  expect(maybeButton("实习僧")).toBeTruthy();
+});
+
+test("switching to liepin re-queries its session and creates liepin tasks", async () => {
+  installApi({
+    sessions: SITE_SESSIONS,
+    sessionsBySite: {
+      liepin: [
+        { site: "liepin", status: "needs_login", last_error: null, updated_at: null },
+      ],
+    },
+  });
+  mocks.post.mockResolvedValue({
+    data: { ...TASK, id: 11, site: "liepin", status: "running" },
+  });
+  mocks.fetch.mockRejectedValue(new TypeError("stream unavailable"));
+
+  await renderPage();
+
+  await act(async () => {
+    maybeButton("猎聘")!.click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  // The session re-query carries the newly selected site.
+  expect(mocks.get).toHaveBeenCalledWith(
+    "/site-sessions",
+    expect.objectContaining({ params: { site: "liepin" } }),
+  );
+  // Labels/status follow the selected site.
+  expect(container.textContent).toContain("猎聘");
+  expect(container.textContent).toContain("需要登录");
+
+  await act(async () => {
+    button("开始爬取").click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(mocks.post).toHaveBeenCalledWith(
+    "/crawl-tasks",
+    expect.objectContaining({ site: "liepin" }),
+  );
+});
+
+test("switching to shixiseng re-queries its session and creates shixiseng tasks", async () => {
+  installApi({
+    sessions: SITE_SESSIONS,
+    sessionsBySite: {
+      shixiseng: [
+        {
+          site: "shixiseng",
+          status: "expired",
+          last_error: "会话已过期",
+          updated_at: null,
+        },
+      ],
+    },
+  });
+  mocks.post.mockResolvedValue({
+    data: { ...TASK, id: 12, site: "shixiseng", status: "running" },
+  });
+  mocks.fetch.mockRejectedValue(new TypeError("stream unavailable"));
+
+  await renderPage();
+
+  await act(async () => {
+    maybeButton("实习僧")!.click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(mocks.get).toHaveBeenCalledWith(
+    "/site-sessions",
+    expect.objectContaining({ params: { site: "shixiseng" } }),
+  );
+  expect(container.textContent).toContain("实习僧");
+  expect(container.textContent).toContain("已过期");
+
+  await act(async () => {
+    button("开始爬取").click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(mocks.post).toHaveBeenCalledWith(
+    "/crawl-tasks",
+    expect.objectContaining({ site: "shixiseng" }),
+  );
+});
+
+test("job list site filter offers every supported site", async () => {
+  installApi({ sessions: SITE_SESSIONS });
+
+  await renderPage();
+
+  const select = container.querySelector<HTMLSelectElement>(
+    'select[aria-label="岗位站点"]',
+  );
+  expect(select).not.toBeNull();
+  const labels = Array.from(select!.querySelectorAll("option")).map(
+    (option) => option.textContent,
+  );
+  expect(labels).toContain("Boss 直聘");
+  expect(labels).toContain("猎聘");
+  expect(labels).toContain("实习僧");
+});
+
+test("keeps the UI safe when switching site cannot load its session", async () => {
+  installApi({ sessions: SITE_SESSIONS });
+
+  await renderPage();
+
+  mocks.get.mockImplementationOnce(async () => {
+    throw new Error("network <img src=x onerror=alert(1)> boom");
+  });
+
+  await act(async () => {
+    maybeButton("猎聘")!.click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(container.textContent).toContain("站点会话状态加载失败，请刷新重试。");
+  expect(container.textContent).not.toContain("boom");
+  expect(container.querySelector("img")).toBeNull();
+  // The selector remains usable after a failed refresh.
+  expect(maybeButton("实习僧")).toBeTruthy();
 });

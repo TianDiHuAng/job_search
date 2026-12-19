@@ -1,7 +1,8 @@
 /**
  * Minimal job-pool page for the M3 crawler.
  *
- * Shows the Boss session status, a search/preference form, live crawl-task
+ * Shows a site selector (boss/liepin/shixiseng), the selected site's session
+ * status, a search/preference form, live crawl-task
  * progress consumed over an authenticated fetch-SSE stream (with a polling
  * fallback), pause/resume/cancel controls limited to legal transitions, and a
  * paginated, filterable job list. All backend text is rendered as plain React
@@ -17,6 +18,7 @@ import {
   beginSiteLogin,
   cancelCrawlTask,
   createCrawlTask,
+  DEFAULT_SITE,
   getSiteLogin,
   getPreferences,
   listCrawlTasks,
@@ -26,6 +28,7 @@ import {
   putPreferences,
   resumeCrawlTask,
   streamCrawlTaskEvents,
+  SUPPORTED_SITES,
   type CrawlTask,
   type CrawlTaskEvent,
   type Job,
@@ -48,8 +51,6 @@ import {
   type MaterialKind,
 } from "../api/materials";
 
-const SITE = "boss";
-const SITE_LABEL = "Boss 直聘";
 const PAGE_SIZE = 10;
 const MATERIAL_ERROR_FALLBACK = "生成失败，请稍后重试。";
 const PREPARE_ERROR_FALLBACK = "准备投递失败，请稍后重试。";
@@ -448,6 +449,7 @@ function MaterialsPanel({ jobId, useLlm }: { jobId: number; useLlm: boolean }) {
 export default function JobPool() {
   const navigate = useNavigate();
 
+  const [site, setSite] = useState<string>(DEFAULT_SITE);
   const [sessions, setSessions] = useState<SiteSession[] | null>(null);
   const [loginFlow, setLoginFlow] = useState<LoginFlow | null>(null);
   const [sessionBusy, setSessionBusy] = useState(false);
@@ -570,7 +572,9 @@ export default function JobPool() {
     [],
   );
 
-  const bossSession = sessions?.find((item) => item.site === SITE) ?? null;
+  const selectedSession = sessions?.find((item) => item.site === site) ?? null;
+  const siteLabel =
+    SUPPORTED_SITES.find((option) => option.id === site)?.label ?? site;
 
   const subscribeToTask = useCallback((taskId: number) => {
     streamAbort.current?.abort();
@@ -654,7 +658,7 @@ export default function JobPool() {
     setStatusMessage(null);
     try {
       const created = await createCrawlTask({
-        site: SITE,
+        site,
         params: {
           keywords: splitList(targetRoles),
           cities: splitList(cities),
@@ -768,13 +772,31 @@ export default function JobPool() {
     }
   }
 
+  async function refreshSessions(nextSite?: string) {
+    try {
+      const refreshed = await listSiteSessions(nextSite);
+      setSessions(refreshed);
+    } catch (reason) {
+      setError(errorMessage(reason, "站点会话状态加载失败，请刷新重试。"));
+    }
+  }
+
+  function handleSelectSite(nextSite: string) {
+    if (nextSite === site) return;
+    setSite(nextSite);
+    setLoginFlow(null);
+    setError(null);
+    setStatusMessage(null);
+    void refreshSessions(nextSite);
+  }
+
   async function handleBeginLogin() {
     setSessionBusy(true);
     setError(null);
     try {
-      const flow = await beginSiteLogin(SITE);
+      const flow = await beginSiteLogin(site);
       setLoginFlow(flow);
-      const refreshed = await listSiteSessions();
+      const refreshed = await listSiteSessions(site);
       setSessions(refreshed);
     } catch (reason) {
       setError(errorMessage(reason, "登录流程启动失败，请重试。"));
@@ -788,9 +810,9 @@ export default function JobPool() {
     setSessionBusy(true);
     setError(null);
     try {
-      const flow = await getSiteLogin(SITE, loginFlow.flow_id);
+      const flow = await getSiteLogin(site, loginFlow.flow_id);
       setLoginFlow(flow);
-      const refreshed = await listSiteSessions();
+      const refreshed = await listSiteSessions(site);
       setSessions(refreshed);
     } catch (reason) {
       setError(errorMessage(reason, "登录状态读取失败，请重试。"));
@@ -827,7 +849,7 @@ export default function JobPool() {
           </div>
           {sessions ? (
             <span className="text-sm text-slate-600">
-              {SITE_LABEL}：{SESSION_STATUS_LABELS[bossSession?.status ?? "needs_login"] ?? "未知"}
+              {siteLabel}：{SESSION_STATUS_LABELS[selectedSession?.status ?? "needs_login"] ?? "未知"}
             </span>
           ) : null}
         </div>
@@ -846,12 +868,37 @@ export default function JobPool() {
         ) : null}
 
         <section className="rounded-xl border border-slate-200 bg-white p-6">
+          <div
+            role="group"
+            aria-label="爬取站点"
+            className="mb-4 flex flex-wrap items-center gap-2"
+          >
+            <span className="text-sm text-slate-500">爬取站点</span>
+            {SUPPORTED_SITES.map((option) => {
+              const active = option.id === site;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => handleSelectSite(option.id)}
+                  className={
+                    active
+                      ? "rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white"
+                      : "rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+                  }
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-semibold text-slate-900">站点会话</h2>
               <p className="mt-1 text-sm text-slate-500">
-                {SITE_LABEL}：{SESSION_STATUS_LABELS[bossSession?.status ?? "needs_login"] ?? "未知"}
-                {bossSession?.last_error ? `（${bossSession.last_error}）` : ""}
+                {siteLabel}：{SESSION_STATUS_LABELS[selectedSession?.status ?? "needs_login"] ?? "未知"}
+                {selectedSession?.last_error ? `（${selectedSession.last_error}）` : ""}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -861,7 +908,7 @@ export default function JobPool() {
                 disabled={sessionBusy}
                 className="rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-60"
               >
-                {sessionBusy ? "处理中…" : "登录 Boss"}
+                {sessionBusy ? "处理中…" : `登录 ${siteLabel}`}
               </button>
               {loginFlow ? (
                 <button
@@ -1080,14 +1127,19 @@ export default function JobPool() {
           </div>
 
           <form className="mt-4 grid gap-3 sm:grid-cols-5" onSubmit={handleFilterSubmit}>
-            <input
+            <select
               aria-label="岗位站点"
-              type="text"
               value={filterSite}
               onChange={(event) => setFilterSite(event.target.value)}
               className="rounded-md border border-slate-300 px-3 py-2 text-sm"
-              placeholder="站点"
-            />
+            >
+              <option value="">全部站点</option>
+              {SUPPORTED_SITES.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
             <input
               aria-label="岗位关键词"
               type="text"
