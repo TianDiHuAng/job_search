@@ -20,6 +20,8 @@ import asyncio
 from typing import Any, TypedDict
 
 from app.matching.llm import (
+    MAX_JD_CHARS,
+    MAX_RESUME_SUMMARY_CHARS,
     LLMConfig,
     LLMReviewError,
     LLMScore,
@@ -44,12 +46,29 @@ LLM_TIMEOUT_SECONDS = 45.0
 _FALLBACK_WARNING = "LLM 评审不可用，已回退至规则评分"
 
 
+class MatchEngineEventLoopError(RuntimeError):
+    """Raised when ``build_report`` is asked to do LLM work inside a live loop.
+
+    ``build_report`` is a synchronous function that drives the async
+    ``llm_review`` through ``asyncio.run``. That is illegal while an event loop
+    is already running (e.g. an ``async def`` route); rather than silently
+    disabling the LLM we surface a clear, fixed error. Callers that need the LLM
+    from an async context must run ``build_report`` in a worker thread (Task 3's
+    sync router does exactly this).
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            "匹配引擎不能在事件循环内同步调用 LLM 评审，请在线程池中运行 build_report"
+        )
+
+
 class ReportData(TypedDict):
     """Plain column values for one :class:`app.models.MatchReport` row."""
 
     user_id: int
-    job_id: int | None
-    resume_id: int | None
+    job_id: int
+    resume_id: int
     score: int
     verdict: str
     dimensions: dict[str, dict[str, Any]]
@@ -123,7 +142,9 @@ def _build_payload(job: Any, resume_data: dict[str, Any]) -> dict[str, Any]:
     return {
         "resume": {
             "headline": _text(headline or resume_data.get("headline")),
-            "summary": _text(resume_data.get("summary")),
+            "summary": _text(
+                resume_data.get("summary"), MAX_RESUME_SUMMARY_CHARS
+            ),
             "skills": _resume_skill_phrases(resume_data)[:40],
         },
         "job": {
@@ -132,7 +153,7 @@ def _build_payload(job: Any, resume_data: dict[str, Any]) -> dict[str, Any]:
             "tags": _string_list(_get(job, "tags"), 30),
             "city": _text(_get(job, "city", "")),
             "salary": _salary_text(job),
-            "jd": _text(_get(job, "jd", "")),
+            "jd": _text(_get(job, "jd", ""), MAX_JD_CHARS),
         },
     }
 
@@ -244,6 +265,16 @@ def build_report(
     if config is None:
         return base
 
+    # ``build_report`` is sync but ``llm_review`` is async; ``asyncio.run`` would
+    # raise an opaque RuntimeError inside a live loop. Fail loudly with a fixed,
+    # documented error instead of silently skipping the LLM.
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+    else:
+        raise MatchEngineEventLoopError()
+
     payload = _build_payload(job, resume_data)
     try:
         review: LLMScore = asyncio.run(
@@ -251,8 +282,6 @@ def build_report(
         )
     except LLMReviewError as exc:
         return _rules_fallback(base, f"{_FALLBACK_WARNING}：{exc}")
-    except Exception:  # noqa: BLE001 - LLM must never break deterministic matching
-        return _rules_fallback(base, _FALLBACK_WARNING)
 
     blended = max(0, min(100, round(0.5 * rules.score + 0.5 * review.score)))
     return ReportData(

@@ -22,8 +22,10 @@ from typing import Any
 import httpx
 import pytest
 
-from app.matching.engine import build_report
+from app.matching.engine import MatchEngineEventLoopError, build_report
 from app.matching.llm import (
+    MAX_JD_CHARS,
+    MAX_RESUME_SUMMARY_CHARS,
     LLMConfig,
     LLMReviewResponseError,
     LLMScore,
@@ -83,6 +85,18 @@ def _patch_transport(monkeypatch: pytest.MonkeyPatch, handler: Any) -> None:
         return original_client(*args, **kwargs)
 
     monkeypatch.setattr("app.matching.llm.httpx.AsyncClient", client_factory)
+
+
+def _user_payload(request: httpx.Request) -> dict[str, Any]:
+    """Parse the sanitized data JSON from the request's user message."""
+    body = json.loads(request.content)
+    user_message = next(
+        message["content"]
+        for message in body["messages"]
+        if message["role"] == "user"
+    )
+    # The user message is a Chinese data preamble followed by a JSON document.
+    return json.loads(user_message.split("\n", 1)[1])
 
 
 # ---------------------------------------------------------------------------
@@ -288,6 +302,108 @@ def test_prompt_treats_inputs_as_data_and_truncates_jd(
     assert marker not in prompt
     assert len(prompt) < 20000
     assert "Python SQL" in prompt
+
+
+def test_jd_is_capped_at_the_documented_bound_not_200(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The engine must send up to 4000 JD chars, not the 200-char default."""
+    content = json.dumps({"score": 60, "verdict": "good"})
+    captured: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        return _completion(content)
+
+    _patch_transport(monkeypatch, handler)
+
+    mid_marker = "MID_JD_MARKER_AT_1500"
+    tail_marker = "TAIL_JD_MARKER_20K"
+    long_jd = ("A" * 1500) + mid_marker + ("B" * 20000) + tail_marker
+
+    build_report(1, _job(jd=long_jd), _resume(), None, use_llm=True, llm_config=_config())
+
+    jd_in_prompt = _user_payload(captured[0])["job"]["jd"]
+    assert len(jd_in_prompt) > 200  # not crippled to the old 200-char cap
+    assert len(jd_in_prompt) <= MAX_JD_CHARS  # bounded by the design limit
+    assert len(jd_in_prompt) == MAX_JD_CHARS
+    assert mid_marker in jd_in_prompt  # content beyond 200 chars is preserved
+    assert tail_marker not in jd_in_prompt  # the far tail is truncated
+
+
+def test_resume_summary_is_bounded_to_documented_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    content = json.dumps({"score": 60, "verdict": "good"})
+    captured: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        return _completion(content)
+
+    _patch_transport(monkeypatch, handler)
+
+    mid_marker = "MID_SUMMARY_MARKER_AT_3000"
+    tail_marker = "TAIL_SUMMARY_MARKER_20K"
+    long_summary = ("S" * 3000) + mid_marker + ("T" * 20000) + tail_marker
+    resume = _resume(data={"summary": long_summary, "skills": [{"name": "Python"}]})
+
+    build_report(1, _job(), resume, None, use_llm=True, llm_config=_config())
+
+    summary_in_prompt = _user_payload(captured[0])["resume"]["summary"]
+    assert len(summary_in_prompt) > 200
+    assert len(summary_in_prompt) <= MAX_RESUME_SUMMARY_CHARS
+    assert len(summary_in_prompt) == MAX_RESUME_SUMMARY_CHARS
+    assert mid_marker in summary_in_prompt
+    assert tail_marker not in summary_in_prompt
+
+
+def test_api_key_is_never_placed_in_the_request_body(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    content = json.dumps({"score": 60, "verdict": "good"})
+    captured: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        return _completion(content)
+
+    _patch_transport(monkeypatch, handler)
+
+    build_report(1, _job(), _resume(), None, use_llm=True, llm_config=_config())
+
+    request = captured[0]
+    # The key travels only in the Authorization header, never in the body.
+    assert request.headers["authorization"] == "Bearer api-secret"
+    assert "api-secret" not in request.content.decode("utf-8")
+
+
+async def test_running_event_loop_raises_documented_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Called under a live loop, LLM work fails loudly instead of silently."""
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return _completion(json.dumps({"score": 80, "verdict": "strong"}))
+
+    _patch_transport(monkeypatch, handler)
+    job, resume = _job(), _resume()
+
+    # Rules-only matching still works inside a loop (no async call is attempted).
+    rules_report = build_report(
+        1, job, resume, None, use_llm=False, llm_config=_config()
+    )
+    assert rules_report["engine"] == "rules"
+
+    with pytest.raises(MatchEngineEventLoopError) as exc_info:
+        build_report(1, job, resume, None, use_llm=True, llm_config=_config())
+
+    message = str(exc_info.value)
+    assert "事件循环" in message
+    assert "api-secret" not in message
+    assert calls == []
 
 
 def test_oversized_llm_lists_are_bounded(monkeypatch: pytest.MonkeyPatch) -> None:

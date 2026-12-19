@@ -65,3 +65,32 @@
   event loop.
 - Hybrid `dimensions` remain the deterministic rules breakdown; the LLM only
   contributes the overall score and merged text lists, matching the design.
+
+## Review fix round 1
+
+Two Important findings from review:
+
+1. **Effective JD/summary cap was 200, not 4000.** `engine._build_payload` used
+   `_text()`'s 200-char default, crippling LLM quality against the design bound.
+   Fixed by passing explicit limits: JD -> `llm.MAX_JD_CHARS` (4000) and
+   summary -> `llm.MAX_RESUME_SUMMARY_CHARS` (4000) before `llm_review`.
+   New tests parse the actual request body JSON:
+   - JD content beyond 200 chars survives, is exactly capped at 4000, a marker
+     at char 1500 is present and a 20k-char tail marker is absent;
+   - the resume summary is likewise >200 and capped at exactly 4000 with the
+     far tail trimmed.
+2. **Broad `except Exception` around `asyncio.run` removed.** A running event
+   loop is now detected via `asyncio.get_running_loop()`; when LLM work is
+   requested inside a live loop, `build_report` raises the documented
+   `MatchEngineEventLoopError` with a fixed message (no silent disable, no
+   key/input leak). Timeout/HTTP/schema failures still fall back to rules. The
+   async worker-thread contract for Task 3's sync router is documented in the
+   exception docstring. New test calls `build_report` from inside a running
+   loop: rules-only still works, `use_llm=True` raises the documented error and
+   makes no network call.
+3. Also asserted the API key never appears in the request body (only in the
+   `Authorization` header), and typed `ReportData.job_id`/`resume_id` as required
+   `int` (the router passes persisted ids).
+
+Fix verification: focused `tests/test_matching_llm.py` **26 passed**; full
+backend **268 passed** in 51.16s. Commit: `fix(matching): honor LLM input bounds and fail on live event loop`.
