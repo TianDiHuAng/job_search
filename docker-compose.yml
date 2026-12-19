@@ -19,6 +19,7 @@ services:
       # ("web") as the local machine and refuses the connection. This
       # deliberately overrides WEB_BASE_URL from .env.
       WEB_BASE_URL: http://web.internal:8080
+      BROWSER_SERVICE_URL: http://browser:8765
     volumes:
       # SQLite database and any runtime files persist on the host.
       - ./data:/app/data
@@ -37,6 +38,53 @@ services:
       timeout: 5s
       retries: 6
       start_period: 30s
+    depends_on:
+      browser:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Browser profiles are isolated by user/site and persist independently from
+  # the API container. Chromium runs headed under Xvfb in this service.
+  browser:
+    build:
+      context: .
+      dockerfile: browser/Dockerfile
+    image: jobpilot-browser:local
+    environment:
+      BROWSER_PROFILE_ROOT: /app/browser-profiles
+    volumes:
+      - browser-profiles:/app/browser-profiles
+    expose:
+      - "8765"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8765/health').status == 200 else 1)"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    restart: unless-stopped
+
+  # The worker entrypoint is intentionally engine-injected; Task 4 supplies
+  # the DB-backed loop while keeping it independently deployable.
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    image: jobpilot-api:local
+    env_file:
+      - .env
+    environment:
+      BROWSER_SERVICE_URL: http://browser:8765
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      browser:
+        condition: service_healthy
+    command: ["python", "-m", "app.worker"]
     restart: unless-stopped
 
   web:
@@ -82,3 +130,6 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+
+volumes:
+  browser-profiles:

@@ -1,5 +1,6 @@
-# JobPilot API image: FastAPI served by uvicorn, with a headless Chromium
-# available so server-side PDF export works inside the container.
+# JobPilot API image: FastAPI served by uvicorn. Its Chromium install is used
+# only for server-side PDF export. Site sessions run in the separate headed,
+# Xvfb-backed browser service (browser/Dockerfile).
 FROM python:3.11-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -30,8 +31,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # Playwright's Chromium plus the OS libraries it needs for PDF rendering.
+# Do not use this API-local browser for site sessions or crawler automation.
 # `--with-deps` installs the apt packages; the browser lands in
-# /root/.cache/ms-playwright and is used by app/export/pdf_export.py.
+# /ms-playwright and is used by app/export/pdf_export.py.
 RUN python -m playwright install --with-deps chromium
 
 # Application code.
