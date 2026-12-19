@@ -2,18 +2,46 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 
+from .browser import BrowserSessionProvider
 from .types import LoginFlow, LoginState
 
-app = FastAPI(title="JobPilot Browser Service", docs_url=None, redoc_url=None)
 
 
-@app.get("/health")
-async def health() -> dict[str, str]:
-    return {"status": "ok"}
+def create_app(provider: BrowserSessionProvider | None = None) -> FastAPI:
+    browser_provider = provider if provider is not None else BrowserSessionProvider()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        yield
+        await browser_provider.close_readiness()
+
+    service_app = FastAPI(
+        title="JobPilot Browser Service",
+        docs_url=None,
+        redoc_url=None,
+        lifespan=lifespan,
+    )
+    service_app.state.browser_provider = browser_provider
+
+    @service_app.get("/live")
+    async def liveness() -> dict[str, str]:
+        return {"status": "alive"}
+
+    @service_app.get("/health")
+    async def readiness() -> dict[str, str]:
+        if not await service_app.state.browser_provider.check_readiness():
+            raise HTTPException(status_code=503, detail="Browser service is not ready.")
+        return {"status": "ready"}
+
+    return service_app
+
+
+app = create_app()
 
 
 def login_flow_payload(flow: LoginFlow) -> dict[str, Any]:

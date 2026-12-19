@@ -7,6 +7,7 @@ import inspect
 import os
 import re
 import secrets
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -38,7 +39,9 @@ class BrowserSessionProvider:
     """Manage persistent contexts under distinct user/site profile folders.
 
     ``launcher`` and ``login_checker`` are injectable so tests need neither a
-    browser binary nor a display server. Production uses headed Playwright.
+    browser binary nor a display server. The login checker must verify a
+    site-specific authenticated marker or session; absent or inconclusive
+    checks remain ``NEEDS_LOGIN``. Production uses headed Playwright.
     """
 
     def __init__(
@@ -55,6 +58,9 @@ class BrowserSessionProvider:
         self._playwright = None
         self._contexts: dict[tuple[str, str], Any] = {}
         self._flows: dict[tuple[str, str], _Flow] = {}
+        self._readiness_dir: tempfile.TemporaryDirectory[str] | None = None
+        self._readiness_context: Any | None = None
+        self._readiness_page: Any | None = None
 
     @staticmethod
     def _validate_part(value: str) -> str:
@@ -138,31 +144,49 @@ class BrowserSessionProvider:
         if flow is None:
             raise BrowserProviderError()
         try:
-            checker = self.login_checker or self._default_login_checker
-            result = checker(flow.context, flow.site) if self.login_checker is None else checker(flow.context)
+            result = self.login_checker(flow.context) if self.login_checker else False
             if inspect.isawaitable(result):
                 result = await result
             flow.state = LoginState.READY if result else LoginState.NEEDS_LOGIN
         except Exception:
-            flow.state = LoginState.ERROR
-            return LoginFlow(
-                flow_id=flow_id,
-                state=LoginState.ERROR,
-                message="Browser session could not be checked safely.",
-            )
+            flow.state = LoginState.NEEDS_LOGIN
         return LoginFlow(flow_id=flow_id, state=flow.state)
 
-    @staticmethod
-    def _default_login_checker(context: Any, site: str) -> bool:
-        if site != "boss":
+    async def check_readiness(self) -> bool:
+        """Keep a private headed Chromium probe alive and verify it responds."""
+        try:
+            if self._readiness_page is None:
+                self.profile_root.mkdir(parents=True, exist_ok=True)
+                self._readiness_dir = tempfile.TemporaryDirectory(
+                    prefix=".readiness-", dir=self.profile_root
+                )
+                launcher = await self._get_launcher()
+                self._readiness_context = await launcher.launch_persistent_context(
+                    self._readiness_dir.name, headless=False
+                )
+                pages = getattr(self._readiness_context, "pages", [])
+                self._readiness_page = (
+                    pages[0]
+                    if pages
+                    else await self._readiness_context.new_page()
+                )
+            await self._readiness_page.evaluate("() => 1")
+            return True
+        except Exception:
+            await self.close_readiness()
             return False
-        for page in getattr(context, "pages", []):
-            url = str(getattr(page, "url", ""))
-            if "/web/user" in url or "/login" in url:
-                continue
-            if "/web/geek/" in url or "/job_detail/" in url:
-                return True
-        return False
+
+    async def close_readiness(self) -> None:
+        context, self._readiness_context = self._readiness_context, None
+        self._readiness_page = None
+        if context is not None:
+            try:
+                await context.close()
+            except Exception:
+                pass
+        readiness_dir, self._readiness_dir = self._readiness_dir, None
+        if readiness_dir is not None:
+            readiness_dir.cleanup()
 
     async def get_context(self, user_id: str, site: str, storage_ref: str) -> Any:
         user = self._validate_part(user_id)

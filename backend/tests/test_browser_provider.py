@@ -4,6 +4,7 @@ import asyncio
 import json
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app.crawler.browser import BrowserProviderError, BrowserSessionProvider
 from app.crawler.browser_api import login_flow_payload
@@ -19,6 +20,9 @@ class FakePage:
     async def goto(self, url):
         self.url = url
 
+    async def evaluate(self, _script):
+        return 1
+
 
 class FakeContext:
     def __init__(self, ready: bool = False):
@@ -30,11 +34,14 @@ class FakeContext:
 
 
 class FakeLauncher:
-    def __init__(self):
+    def __init__(self, *, fail=False):
         self.contexts = {}
         self.options = []
+        self.fail = fail
 
     async def launch_persistent_context(self, user_data_dir, *, headless):
+        if self.fail:
+            raise RuntimeError("private browser startup details")
         self.options.append((user_data_dir, headless))
         context = self.contexts.setdefault(user_data_dir, FakeContext())
         return context
@@ -76,15 +83,50 @@ async def test_login_flow_moves_from_needs_login_to_ready_without_exposing_stora
 
 
 @pytest.mark.asyncio
-async def test_default_boss_login_check_uses_current_page_url(tmp_path):
+async def test_unauthenticated_job_detail_url_does_not_mark_login_ready(tmp_path):
     launcher = FakeLauncher()
     provider = BrowserSessionProvider(tmp_path, launcher=launcher)
     started = await provider.begin_login("user-1", "boss")
     context = launcher.contexts[launcher.options[0][0]]
 
     assert (await provider.get_login_flow("user-1", started.flow_id)).state is LoginState.NEEDS_LOGIN
-    context.pages[0].url = "https://www.zhipin.com/web/geek/job"
+    context.pages[0].url = "https://www.zhipin.com/job_detail/possibly-public.html"
+    assert (await provider.get_login_flow("user-1", started.flow_id)).state is LoginState.NEEDS_LOGIN
+
+
+@pytest.mark.asyncio
+async def test_injected_authenticated_marker_can_mark_login_ready(tmp_path):
+    launcher = FakeLauncher()
+    provider = BrowserSessionProvider(
+        tmp_path,
+        launcher=launcher,
+        login_checker=lambda context: context.pages[0].authenticated,
+    )
+    started = await provider.begin_login("user-1", "boss")
+    context = launcher.contexts[launcher.options[0][0]]
+    context.pages[0].authenticated = True
+
     assert (await provider.get_login_flow("user-1", started.flow_id)).state is LoginState.READY
+
+
+def test_browser_health_reports_actual_headed_chromium_launchability(tmp_path):
+    from app.crawler.browser_api import create_app
+
+    ready_launcher = FakeLauncher()
+    ready_provider = BrowserSessionProvider(tmp_path / "ready", launcher=ready_launcher)
+    with TestClient(create_app(ready_provider)) as ready_client:
+        assert ready_client.get("/health").status_code == 200
+        assert ready_launcher.options[0][1] is False
+    assert all(context.closed for context in ready_launcher.contexts.values())
+
+    failed_provider = BrowserSessionProvider(
+        tmp_path / "failed", launcher=FakeLauncher(fail=True)
+    )
+    with TestClient(create_app(failed_provider)) as unavailable_client:
+        failed_response = unavailable_client.get("/health")
+        assert failed_response.status_code == 503
+        assert failed_response.json() == {"detail": "Browser service is not ready."}
+        assert unavailable_client.get("/live").status_code == 200
 
 
 @pytest.mark.asyncio
