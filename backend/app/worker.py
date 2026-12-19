@@ -9,14 +9,14 @@ from typing import Any
 def build_engine():
     """Build the production engine using the shared database and browser profile."""
     from app.crawler.adapters.boss import BossZhipinAdapter
-    from app.crawler.browser import BrowserSessionProvider
+    from app.crawler.browser_remote import BrowserServiceSessionProvider
     from app.crawler.engine import CrawlEngine
     from app.crawler.repository import CrawlRepository
     from app.db import SessionLocal
 
     return CrawlEngine(
         CrawlRepository(SessionLocal),
-        BrowserSessionProvider(),
+        BrowserServiceSessionProvider(),
         {"boss": BossZhipinAdapter()},
     )
 

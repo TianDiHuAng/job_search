@@ -20,6 +20,13 @@ _RAW_MAX_BYTES = 8192
 _RAW_MAX_DEPTH = 5
 _RAW_MAX_ITEMS = 100
 _SENSITIVE_KEY = re.compile(r"html|cookie|token|secret|storage|credential|authorization|csrf", re.I)
+_SENSITIVE_VALUE = re.compile(
+    r"(?:\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}|"
+    r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|"
+    r"(?:^|;\s*)(?:sid|session(?:id)?|auth|token|cookie)\s*=[^;\s]{8,})",
+    re.I,
+)
+_HTML_VALUE = re.compile(r"(?:<\s*/?\s*[a-zA-Z][^>]*>|&lt;\s*/?\s*[a-zA-Z])", re.I)
 
 
 def _now() -> datetime:
@@ -96,6 +103,7 @@ class CrawlRepository:
                     CrawlTask.id == task_id,
                     CrawlTask.status == "running",
                     CrawlTask.worker_id == worker_id,
+                    CrawlTask.lease_until > now,
                 )
                 .values(lease_until=now + timedelta(seconds=self.lease_seconds), updated_at=now)
             )
@@ -105,13 +113,19 @@ class CrawlRepository:
     def release_lease(self, task_id: int, worker_id: str) -> bool:
         now = _now()
         with self._session() as session:
-            result = session.exec(
-                update(CrawlTask)
-                .where(CrawlTask.id == task_id, CrawlTask.worker_id == worker_id)
-                .values(worker_id=None, lease_until=None, updated_at=now)
-            )
+            task = self._lock_task(session, task_id)
+            if task is None or task.worker_id != worker_id:
+                return False
+            event_kind = "lease_released"
+            if task.status == "running":
+                task.status = "queued"
+                event_kind = "queued"
+            task.worker_id = None
+            task.lease_until = None
+            task.updated_at = now
+            self._append_event(session, task_id, event_kind, "Worker lease released.")
             session.commit()
-            return result.rowcount == 1
+            return True
 
     def pause_task(self, task_id: int) -> bool:
         return self._transition(task_id, {"queued", "running"}, "paused")
@@ -119,7 +133,7 @@ class CrawlRepository:
     def resume_task(self, task_id: int) -> bool:
         now = _now()
         with self._session() as session:
-            task = session.get(CrawlTask, task_id)
+            task = self._lock_task(session, task_id)
             if task is None or task.status != "paused":
                 return False
             if task.worker_id and task.lease_until and task.lease_until > now:
@@ -139,7 +153,7 @@ class CrawlRepository:
     def _transition(self, task_id: int, allowed: set[str], target: str, *, terminal: bool = False) -> bool:
         now = _now()
         with self._session() as session:
-            task = session.get(CrawlTask, task_id)
+            task = self._lock_task(session, task_id)
             if task is None or task.status not in allowed:
                 return False
             task.status = target
@@ -165,8 +179,14 @@ class CrawlRepository:
         """Atomically upsert a page and commit its checkpoint and progress event."""
         now = _now()
         with self._session() as session:
-            task = session.get(CrawlTask, task_id)
-            if task is None or task.worker_id != worker_id or task.status not in {"running", "paused", "cancelled"}:
+            task = self._lock_task(session, task_id)
+            if (
+                task is None
+                or task.worker_id != worker_id
+                or task.status not in {"running", "paused", "cancelled"}
+                or task.lease_until is None
+                or task.lease_until <= now
+            ):
                 raise RuntimeError("Crawler lease was lost.")
             inserted_or_updated = 0
             for record in jobs:
@@ -216,8 +236,10 @@ class CrawlRepository:
             raise ValueError("Invalid terminal status.")
         now = _now()
         with self._session() as session:
-            task = session.get(CrawlTask, task_id)
+            task = self._lock_task(session, task_id)
             if task is None or task.worker_id != worker_id:
+                return False
+            if task.lease_until is None or task.lease_until <= now:
                 return False
             if task.status in {"paused", "cancelled"}:
                 task.worker_id = None
@@ -240,8 +262,10 @@ class CrawlRepository:
 
     def stop_at_boundary(self, task_id: int, worker_id: str) -> str | None:
         with self._session() as session:
-            task = session.get(CrawlTask, task_id)
+            task = self._lock_task(session, task_id)
             if task is None or task.worker_id != worker_id:
+                return "lost"
+            if task.lease_until is None or task.lease_until <= _now():
                 return "lost"
             if task.status in {"paused", "cancelled"}:
                 task.worker_id = None
@@ -254,6 +278,8 @@ class CrawlRepository:
             return None
 
     def _append_event(self, session: Session, task_id: int, kind: str, message: str, payload: dict[str, Any] | None = None) -> CrawlTaskEvent:
+        if self._lock_task(session, task_id) is None:
+            raise RuntimeError("Crawl task no longer exists.")
         current = session.exec(
             select(func.max(CrawlTaskEvent.sequence)).where(CrawlTaskEvent.task_id == task_id)
         ).one()
@@ -266,6 +292,46 @@ class CrawlRepository:
         )
         session.add(event)
         return event
+
+    @staticmethod
+    def _lock_task(session: Session, task_id: int) -> CrawlTask | None:
+        # SQLite does not implement SELECT FOR UPDATE. The no-op write obtains
+        # its database write lock; other databases also get an explicit row lock.
+        session.exec(
+            update(CrawlTask)
+            .where(CrawlTask.id == task_id)
+            .values(updated_at=CrawlTask.updated_at)
+        )
+        statement = (
+            select(CrawlTask)
+            .where(CrawlTask.id == task_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return session.exec(statement).first()
+
+    def pause_for_session(self, task_id: int, worker_id: str) -> bool:
+        now = _now()
+        with self._session() as session:
+            task = self._lock_task(session, task_id)
+            if (
+                task is None
+                or task.status != "running"
+                or task.worker_id != worker_id
+                or task.lease_until is None
+                or task.lease_until <= now
+            ):
+                return False
+            task.status = "paused"
+            task.error_code = "SESSION_EXPIRED"
+            task.error_message = "The site session expired. Please sign in again."
+            task.worker_id = None
+            task.lease_until = None
+            task.updated_at = now
+            task.finished_at = None
+            self._append_event(session, task_id, "session_expired", task.error_message)
+            session.commit()
+            return True
 
 
 def _bounded_text(value: Any, limit: int) -> str:
@@ -281,7 +347,11 @@ def _canonical_url(value: Any) -> str:
         parsed = urlsplit(str(value))
         if parsed.scheme not in {"http", "https"} or not parsed.hostname:
             return ""
-        return urlunsplit((parsed.scheme.lower(), parsed.netloc.lower(), parsed.path.rstrip("/") or "/", "", ""))
+        hostname = parsed.hostname.lower()
+        if ":" in hostname and not hostname.startswith("["):
+            hostname = f"[{hostname}]"
+        authority = hostname + (f":{parsed.port}" if parsed.port is not None else "")
+        return urlunsplit((parsed.scheme.lower(), authority, parsed.path.rstrip("/") or "/", "", ""))
     except (TypeError, ValueError):
         return ""
 
@@ -293,7 +363,7 @@ def _safe_value(value: Any, depth: int = 0) -> Any:
         return value
     if isinstance(value, str):
         text = _bounded_text(value, 2000)
-        if re.search(r"<\s*/?\s*[a-zA-Z][^>]*>", text):
+        if _HTML_VALUE.search(text) or _SENSITIVE_VALUE.search(text):
             return None
         return text
     if isinstance(value, dict):
@@ -302,11 +372,13 @@ def _safe_value(value: Any, depth: int = 0) -> Any:
             key_text = _bounded_text(key, 80)
             if not key_text or _SENSITIVE_KEY.search(key_text):
                 continue
-            clean[key_text] = _safe_value(item, depth + 1)
+            safe_item = _safe_value(item, depth + 1)
+            if safe_item is not None:
+                clean[key_text] = safe_item
         return clean
     if isinstance(value, (list, tuple)):
         return [_safe_value(item, depth + 1) for item in list(value)[:_RAW_MAX_ITEMS]]
-    return _bounded_text(value, 200)
+    return _safe_value(_bounded_text(value, 200), depth)
 
 
 def _bounded_json(value: Any) -> Any:

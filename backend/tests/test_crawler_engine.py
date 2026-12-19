@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 import pytest
-from sqlmodel import Session, select
+from sqlmodel import Session, SQLModel, select
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 from app.crawler.adapters.base import AdapterError
 from app.crawler.engine import CrawlEngine
 from app.crawler.repository import CrawlRepository
-from app.crawler.types import Checkpoint, CrawlParams, JobCard, JobDetail, JobRecord, SearchPage
+from app.crawler.types import Checkpoint, CrawlParams, JobCard, JobDetail, JobRecord, LoginState, SearchPage
 from app.models import CrawlTask, CrawlTaskEvent, Job, SiteSession, User
 from app.worker import run_worker
 
@@ -31,6 +35,10 @@ class FakeAdapter:
         self.read_pages: list[int] = []
         self.boundary_action = boundary_action
         self.failure = failure
+        self.login_state = LoginState.READY
+
+    async def check_login(self, ctx):
+        return self.login_state
 
     async def search(self, ctx, params, checkpoint):
         page = checkpoint.page
@@ -45,7 +53,13 @@ class FakeAdapter:
             title=f"Engineer {page}",
             company="Example",
             city="Hong Kong",
-            raw={"page": page, "html": "<script>secret</script>", "cookie": "cookie-secret"},
+            raw={
+                "page": page,
+                "html": "<script>secret</script>",
+                "cookie": "private-cookie=value",
+                "description": "<div>html-like value</div>",
+                "note": "Bearer abcdefghijklmnopqrstuvwxyz1234567890",
+            },
         )]
         has_more = page < self.pages
         return SearchPage(jobs=cards, checkpoint=Checkpoint(page=page + 1), has_more=has_more)
@@ -62,7 +76,13 @@ class FakeAdapter:
             company=card.company,
             city=card.city,
             jd=detail.jd,
-            raw={"page": page, "html": "<html>should not persist</html>", "cookie": "nope"},
+            raw={
+                "page": page,
+                "html": "<html>should not persist</html>",
+                "cookie": "nope",
+                "description": "<section>drop me</section>",
+                "note": "Bearer abcdefghijklmnopqrstuvwxyz1234567890",
+            },
             dedupe_hash=f"hash-{page}",
         )
 
@@ -149,6 +169,9 @@ def test_page_commit_upserts_jobs_checkpoint_progress_and_sequenced_event(engine
     assert jobs[0].url == "https://example.test/jobs/1"
     assert "html" not in jobs[0].raw and "cookie" not in jobs[0].raw
     assert "script" not in str(jobs[0].raw)
+    assert "description" not in jobs[0].raw
+    assert "note" not in jobs[0].raw
+    assert "reference" not in jobs[0].raw
 
 
 def test_missing_external_id_dedupes_by_hash_per_user_and_site(engine):
@@ -168,6 +191,27 @@ def test_missing_external_id_dedupes_by_hash_per_user_and_site(engine):
         jobs = session.exec(select(Job).where(Job.user_id == user_id)).all()
     assert len(jobs) == 1
     assert jobs[0].url == "https://example.test/jobs/latest"
+
+
+def test_missing_external_id_and_dedupe_hash_falls_back_to_content_hash(engine):
+    task_id, user_id = _seed(engine, pages=2)
+    adapter = FakeAdapter(pages=2)
+    # Neither identity field is present: the repository must derive a stable
+    # content hash so repeated pages collapse into one user/site job.
+    adapter.normalize = lambda card, detail: JobRecord(
+        external_id=None, url="https://example.test/jobs/latest", title="Engineer",
+        company="Example", city="Hong Kong", dedupe_hash=None, raw={"safe": True}
+    )
+    crawler = _engine(engine, adapter)
+    crawler.claim_next_task("worker-a")
+    import asyncio
+    asyncio.run(crawler.run_once(task_id, "worker-a"))
+
+    with Session(engine) as session:
+        jobs = session.exec(select(Job).where(Job.user_id == user_id)).all()
+    assert len(jobs) == 1
+    assert jobs[0].external_id is None
+    assert jobs[0].dedupe_hash
 
 
 def test_external_id_upsert_updates_existing_user_site_job(engine):
@@ -286,6 +330,130 @@ def test_expired_running_lease_is_reclaimed(engine):
     assert recovered.id == task_id
     assert recovered.worker_id == "worker-new"
     assert recovered.status == "running"
+
+
+def test_expired_worker_cannot_commit_page(engine):
+    task_id, _ = _seed(engine)
+    repository = CrawlRepository(engine, lease_seconds=10)
+    repository.claim_next_task("worker-a")
+    with Session(engine) as session:
+        task = session.get(CrawlTask, task_id)
+        task.lease_until = task.updated_at - timedelta(seconds=1)
+        session.commit()
+
+    with pytest.raises(RuntimeError, match="lease was lost"):
+        repository.commit_page(task_id, "worker-a", [], {"page": 2}, page_number=1)
+
+
+def test_expired_lease_blocks_renew_stop_and_finish(engine):
+    task_id, _ = _seed(engine)
+    repository = CrawlRepository(engine, lease_seconds=10)
+    repository.claim_next_task("worker-a")
+    with Session(engine) as session:
+        task = session.get(CrawlTask, task_id)
+        task.lease_until = task.updated_at - timedelta(seconds=1)
+        session.commit()
+
+    assert repository.renew_lease(task_id, "worker-a") is False
+    assert repository.stop_at_boundary(task_id, "worker-a") == "lost"
+    assert repository.finish_task(task_id, "worker-a", "completed") is False
+    assert _task(engine, task_id).status == "running"
+
+
+def test_release_lease_requeues_running_task(engine):
+    task_id, _ = _seed(engine)
+    repository = CrawlRepository(engine)
+    repository.claim_next_task("worker-old")
+
+    assert repository.release_lease(task_id, "worker-old")
+    reclaimed = repository.claim_next_task("worker-new")
+
+    assert reclaimed.id == task_id
+    assert reclaimed.worker_id == "worker-new"
+
+
+def test_concurrent_task_controls_keep_state_and_event_sequences_consistent(tmp_path):
+    db_engine = create_engine(f"sqlite:///{tmp_path / 'concurrent.db'}", connect_args={"check_same_thread": False, "timeout": 10})
+    from app import models  # noqa: F401
+    from app.db import Base
+    Base.metadata.create_all(db_engine)
+    factory = sessionmaker(bind=db_engine, class_=Session, expire_on_commit=False)
+    with factory() as session:
+        user = User(email="concurrent-controls@example.test", password_hash="test")
+        session.add(user)
+        session.commit()
+        task = CrawlTask(user_id=user.id, site="fake")
+        session.add(task)
+        session.commit()
+        task_id = task.id
+    first = CrawlRepository(factory)
+    second = CrawlRepository(factory)
+    barrier = Barrier(2)
+
+    def pause():
+        barrier.wait()
+        return first.pause_task(task_id)
+
+    def cancel():
+        barrier.wait()
+        return second.cancel_task(task_id)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(lambda fn: fn(), (pause, cancel)))
+
+    with factory() as session:
+        task = session.get(CrawlTask, task_id)
+        events = session.exec(select(CrawlTaskEvent).where(CrawlTaskEvent.task_id == task_id).order_by(CrawlTaskEvent.sequence)).all()
+    assert task.status in {"paused", "cancelled"}
+    assert [event.sequence for event in events] == list(range(1, len(events) + 1))
+    db_engine.dispose()
+
+
+def test_repository_canonical_url_drops_userinfo_query_and_fragment(engine):
+    task_id, user_id = _seed(engine, pages=1)
+    repository = CrawlRepository(engine)
+    repository.claim_next_task("worker-a")
+    record = JobRecord(external_id="safe-id", url="https://person:password@example.test/jobs/1?token=private#top", title="Engineer", company="Example")
+
+    repository.commit_page(task_id, "worker-a", [record], {"page": 2}, page_number=1)
+
+    with Session(engine) as session:
+        job = session.exec(select(Job).where(Job.user_id == user_id)).one()
+    assert job.url == "https://example.test/jobs/1"
+    assert "password" not in job.url and "private" not in job.url
+
+
+def test_expired_session_is_paused_safely_before_search(engine):
+    task_id, _ = _seed(engine, pages=2)
+    adapter = FakeAdapter(pages=2)
+    adapter.login_state = LoginState.EXPIRED
+    crawler = _engine(engine, adapter)
+    crawler.claim_next_task("worker-a")
+
+    import asyncio
+    asyncio.run(crawler.run_once(task_id, "worker-a"))
+
+    task = _task(engine, task_id)
+    assert task.status == "paused"
+    assert task.error_code == "SESSION_EXPIRED"
+    assert task.error_message == "The site session expired. Please sign in again."
+    assert adapter.read_pages == []
+
+
+def test_needs_login_session_pauses_safely_before_search(engine):
+    task_id, _ = _seed(engine, pages=2)
+    adapter = FakeAdapter(pages=2)
+    adapter.login_state = LoginState.NEEDS_LOGIN
+    crawler = _engine(engine, adapter)
+    crawler.claim_next_task("worker-a")
+
+    import asyncio
+    asyncio.run(crawler.run_once(task_id, "worker-a"))
+
+    task = _task(engine, task_id)
+    assert task.status == "paused"
+    assert task.error_code == "SESSION_EXPIRED"
+    assert adapter.read_pages == []
 
 
 def test_adapter_failure_persists_only_fixed_safe_error(engine):

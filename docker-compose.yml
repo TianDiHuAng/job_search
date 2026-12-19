@@ -50,9 +50,14 @@ services:
       context: .
       dockerfile: browser/Dockerfile
     image: jobpilot-browser:local
+    env_file:
+      - .env
     environment:
       BROWSER_PROFILE_ROOT: /app/browser-profiles
     volumes:
+      # The browser service resolves ready sessions from the same database as
+      # the API/worker; storage references never cross the worker RPC boundary.
+      - ./data:/app/data
       - browser-profiles:/app/browser-profiles
     expose:
       - "8765"

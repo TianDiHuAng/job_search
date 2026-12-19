@@ -8,7 +8,7 @@ from typing import Any
 from app.crawler.adapters.base import AdapterError, SiteAdapter
 from app.crawler.adapters.boss import MAX_CARDS_PER_PAGE
 from app.crawler.repository import CrawlRepository
-from app.crawler.types import Checkpoint, CrawlParams
+from app.crawler.types import Checkpoint, CrawlParams, LoginState
 
 _ERROR_MESSAGES = {
     "BOSS_PAGE_ERROR": "The site page could not be read safely.",
@@ -71,6 +71,24 @@ class CrawlEngine:
             )
             return
 
+        try:
+            login_state = await adapter.check_login(context)
+        except Exception:
+            login_state = LoginState.ERROR
+        if login_state is not LoginState.READY:
+            if login_state in {LoginState.EXPIRED, LoginState.NEEDS_LOGIN}:
+                self.repository.pause_for_session(task_id, worker_id)
+            else:
+                self.repository.finish_task(
+                    task_id,
+                    worker_id,
+                    "failed",
+                    error_code="SESSION_UNAVAILABLE",
+                    error_message=_ERROR_MESSAGES["SESSION_UNAVAILABLE"],
+                )
+            await self._close_context(context)
+            return
+
         params = _params(task.params)
         checkpoint = _checkpoint(task.checkpoint)
         try:
@@ -125,6 +143,16 @@ class CrawlEngine:
                 error_code="ADAPTER_ERROR",
                 error_message=_ERROR_MESSAGES["ADAPTER_ERROR"],
             )
+        finally:
+            await self._close_context(context)
+
+    async def _close_context(self, context: Any) -> None:
+        close_context = getattr(self.browser_provider, "close_context", None)
+        if close_context is not None:
+            try:
+                await close_context(context)
+            except Exception:
+                return
 
     async def run_forever(self, worker_id: str | None = None) -> None:
         import os
