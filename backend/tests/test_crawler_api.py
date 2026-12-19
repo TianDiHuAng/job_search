@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
+import inspect
+
 import pytest
+from fastapi.params import Depends as DependsParam
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
 from app.crawler.browser import BrowserProviderError
 from app.crawler.types import LoginFlow, LoginState
 from app.db import get_session
+from app.deps import get_current_user
 from app.main import create_app
 from app.models import CrawlTask, CrawlTaskEvent, Job, SiteSession, User
 from app.routers import crawler as crawler_module
-from app.routers.crawler import get_browser_provider, get_session_factory
+from app.routers.crawler import get_browser_provider, get_session_factory, get_stream_user_id
+from app.security import create_access_token
 
 
 class FakeLoginProvider:
@@ -465,3 +470,45 @@ def test_sse_emits_keepalive_heartbeats_and_bounded_lifetime(api, auth, engine, 
 
     assert ": keep-alive" in text
     assert "event: timeout" in text
+
+
+def _endpoint_dependency_functions(func) -> list:
+    """Return the direct dependency callables declared by an endpoint."""
+    result = []
+    for parameter in inspect.signature(func).parameters.values():
+        default = parameter.default
+        if isinstance(default, DependsParam):
+            result.append(default.dependency)
+    return result
+
+
+def test_sse_route_dependency_graph_has_no_request_scoped_session():
+    """Regression F1: the SSE route must not pull get_session/get_current_user."""
+    route_deps = _endpoint_dependency_functions(crawler_module.stream_crawl_task_events)
+    assert get_session not in route_deps
+    assert get_current_user not in route_deps
+    assert get_stream_user_id in route_deps
+    assert get_session_factory in route_deps
+
+    # The lightweight auth dependency must also avoid a request-scoped session;
+    # it only uses the (session-free) factory dependency.
+    auth_deps = _endpoint_dependency_functions(get_stream_user_id)
+    assert get_session not in auth_deps
+    assert get_current_user not in auth_deps
+    assert get_session_factory in auth_deps
+
+
+def test_sse_auth_rejects_bad_token_and_unknown_user(api):
+    bad = api.get(
+        "/api/crawl-tasks/1/events",
+        headers={"Authorization": "badtoken-without-bearer-scheme"},
+    )
+    assert bad.status_code == 401
+
+    # A structurally valid token whose ``sub`` has no matching user is rejected
+    # using the short-lived existence check (not a request-scoped session).
+    unknown = api.get(
+        "/api/crawl-tasks/1/events",
+        headers={"Authorization": f"Bearer {create_access_token('999999')}"},
+    )
+    assert unknown.status_code == 401

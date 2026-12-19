@@ -81,3 +81,27 @@
 
 - `asyncio.to_thread` runs each poll's synchronous DB work off the event loop; under high stream counts this consumes the default thread-pool, which is preferable to blocking the loop but still a shared resource.
 - The idle timeout intentionally closes long-quiet but running streams; the client is expected to reconnect with `Last-Event-ID` or fall back to polling (per design).
+
+## Review fix round 2 (new commit, not amended)
+
+### F1 — SSE request-scoped session held for the whole stream
+
+- Root cause: `stream_crawl_task_events` depended on `Depends(get_current_user)`, which transitively depends on `Depends(get_session)`. FastAPI keeps a `yield` dependency's session open until the `StreamingResponse` finishes, so one pooled DB connection was held for the entire stream (up to `max_lifetime`).
+- Fix: added a lightweight `get_stream_user_id` dependency. It uses `HTTPBearer(auto_error=False)`, decodes the bearer token with `app.security.decode_token`, applies the same `sub` parsing/`WWW-Authenticate` 401 rules as `get_current_user`, and verifies the user exists with a session opened and closed immediately (`with session_factory() as session: ...`) before returning the integer id. It depends only on `get_session_factory` (a session-free callable), never on `get_session`.
+- `stream_crawl_task_events` no longer declares `Depends(get_session)` or `Depends(get_current_user)`; it takes `user_id: int = Depends(get_stream_user_id)` plus `session_factory` and uses only short-lived sessions for the owner check and each poll. The per-task owner `404` check is unchanged. All existing SSE replay/terminal/isolation/idle tests remain green, and the route-specific 401 behavior is unchanged.
+
+### Tests added
+
+- `test_sse_route_dependency_graph_has_no_request_scoped_session` — inspects the endpoint's `Depends` defaults and asserts `get_session`/`get_current_user` are absent, `get_stream_user_id`/`get_session_factory` are present, and that `get_stream_user_id` itself does not depend on `get_session`.
+- `test_sse_auth_rejects_bad_token_and_unknown_user` — a malformed Authorization header and a structurally valid token whose `sub` has no user both return `401` via the short-lived existence check.
+
+### Commands run (from `backend/`)
+
+- Focused: `E:\ai_project\something\jobpilot\backend\.venv\Scripts\python.exe -m pytest tests/test_crawler_api.py -q` → **20 passed in 12.03s**.
+- Full backend: `E:\ai_project\something\jobpilot\backend\.venv\Scripts\python.exe -m pytest tests -q` → **196 passed in 53.25s**.
+- `docker compose config -q` (worktree root, temporary `.env`, removed afterward) → **exit 0**; `git diff --check` → exit 0.
+
+### Residual concerns (round 2)
+
+- The 401 contract is duplicated in `get_stream_user_id` (rather than importing the private helper in `app.deps`) to avoid a circular/private dependency; it mirrors the same status/detail/headers exactly.
+- The deferred minors M3–M6 from round 1 remain deferred and unfixed.

@@ -17,8 +17,10 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
+import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
@@ -30,6 +32,7 @@ from app.crawler.types import LoginState, SiteId
 from app.db import get_session
 from app.deps import get_current_user
 from app.models import CrawlTask, CrawlTaskEvent, Job, JobPreference, SiteSession, User
+from app.security import decode_token
 
 router = APIRouter(prefix="/api", tags=["crawler"])
 
@@ -97,6 +100,47 @@ def get_session_factory() -> Any:
     from app.db import SessionLocal
 
     return SessionLocal
+
+
+_stream_bearer = HTTPBearer(auto_error=False)
+
+
+def _stream_unauthorized() -> HTTPException:
+    # Mirrors app.deps._unauthorized so the 401 contract is identical.
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Not authenticated",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+def get_stream_user_id(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_stream_bearer),
+    session_factory: Any = Depends(get_session_factory),
+) -> int:
+    """Authenticate an SSE request without holding a session for the stream.
+
+    The bearer token is decoded directly (same rules as ``get_current_user``)
+    and the user is verified with a session opened and closed immediately,
+    before ``StreamingResponse`` is returned. The endpoint then uses only the
+    integer id and per-poll short-lived sessions.
+    """
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise _stream_unauthorized() from None
+    try:
+        payload = decode_token(credentials.credentials)
+    except jwt.PyJWTError:
+        raise _stream_unauthorized() from None
+    sub = payload.get("sub")
+    try:
+        user_id = int(sub)
+    except (TypeError, ValueError):
+        raise _stream_unauthorized() from None
+    with session_factory() as session:
+        user = session.get(User, user_id)
+    if user is None:
+        raise _stream_unauthorized() from None
+    return user_id
 
 
 # ---------------------------------------------------------------------------
@@ -732,13 +776,13 @@ def _collect_events(
 async def stream_crawl_task_events(
     task_id: int,
     request: Request,
-    current_user: User = Depends(get_current_user),
+    user_id: int = Depends(get_stream_user_id),
     session_factory: Any = Depends(get_session_factory),
 ) -> StreamingResponse:
     # Authorize against the specific task owner with a short-lived session, then
     # never hold a request-scoped session for the lifetime of the stream.
     with session_factory() as check_session:
-        _owned_task(check_session, task_id, current_user.id)
+        _owned_task(check_session, task_id, user_id)
     last_sequence = _last_event_id(request)
     limits = sse_limits
 
