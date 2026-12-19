@@ -24,6 +24,10 @@ dist/
 # sdd scratch
 .superpowers/
 
+# ephemeral repo-root scratch reports (durable copies live in .superpowers/)
+/*-report.md
+/task-*.md
+
 # os
 .DS_Store
 Thumbs.db

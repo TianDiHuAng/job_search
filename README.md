@@ -1,491 +1,288 @@
 # JobPilot
 
-Self-hostable job-seeking workbench: crawl job posts, match them against your
-resume, tailor materials, and track applications.
+**JobPilot** is a self-hostable job-seeking workbench. It brings the whole
+job-hunt loop into one private app: build and parse a resume, crawl job boards,
+match postings against your resume, generate tailored materials, and track every
+application on a kanban board — all on infrastructure you control.
 
-This repository is built milestone by milestone. **P1 — Foundation + Resume
-Studio** ships: register/login, per-user LLM config, a structured resume editor
-with live preview, two templates, and PDF/DOCX/MD/JSON export.
+It is a **human-in-the-loop, personal-scale tool**, not a bulk scraper or an
+auto-apply bot:
 
-**M3 — Crawl + job pool** adds saved site sessions with human-in-the-loop login,
-a separate DB-backed crawl worker, a headed browser service, and a per-user job
-pool for Boss直聘 (see [Crawl + job pool (M3)](#crawl--job-pool-m3)).
+- You log in to recruitment sites **yourself** in a headed browser.
+- JobPilot never solves or bypasses CAPTCHAs / anti-bot controls.
+- JobPilot never submits an application for you — it prepares materials and hands
+  you the link.
 
-**M4 — Matching and reports** scores each pooled job against one of your resumes
-with a deterministic rules engine (optional LLM review with a safe rules
-fallback) and stores an explainable, user-scoped match report (see
-[Matching and reports (M4)](#matching-and-reports-m4)).
+Current release: **0.8.0**.
 
-**M5 — Tailored materials** turns a pooled job plus one of your resumes into a
-tailored resume variant and a short application greeting/cover note, with
-deterministic offline builders and optional LLM generation that safely falls back
-to the deterministic output (see [M5 Tailored materials](#m5-tailored-materials)).
+## Milestones
 
-**M6 — Applications and kanban** turns a pooled job into a tracked application on
-a kanban board and adds a semi-automatic "prepare" assist that generates the
-tailored materials and returns the job link for you to submit yourself. It
-**never** submits an application automatically and **never** bypasses
-anti-bot/CAPTCHA controls (see [M6 Applications and kanban](#m6-applications-and-kanban)).
+JobPilot was built milestone by milestone. Every milestone ships as working
+product, and M8 turns the stack into a documented, releasable product.
 
-**M7 — Additional job sites** extends the crawler and job pool beyond Boss直聘 to
-猎聘 (Liepin) and 实习僧 (Shixiseng) behind the same adapter protocol, headed-browser
-session boundary, and no-bypass safety guarantees, with per-site
-human-in-the-loop login and a multi-site job-pool selector (see
-[M7 Additional job sites](#m7-additional-job-sites)).
+| Milestone | Name | What it adds |
+| --------- | ---- | ------------ |
+| **M1** | Foundation + Resume studio | Register/login, per-user LLM config, structured resume editor with live preview, two templates, PDF/DOCX/MD/JSON export. |
+| **M2** | Resume parsing | Import an existing resume (PDF/DOCX/MD/TXT) and turn it into JSON-Resume data via your own LLM, with a preview-before-create flow. |
+| **M3** | Crawler + Boss job pool | Saved site sessions with human-in-the-loop login over VNC, a separate DB-backed worker, a headed browser service, and a per-user Boss直聘 job pool. |
+| **M4** | Matching | Deterministic rules scoring of each pooled job against a resume, with an explainable, user-scoped report and an optional LLM second opinion. |
+| **M5** | Tailored materials | Deterministic tailored-resume, greeting (招呼语), and cover-note builders from a job + resume, with optional LLM generation and a safe fallback. |
+| **M6** | Applications / kanban | Turn a pooled job into a tracked application on a kanban board, plus a semi-automatic *prepare* assist that prepares materials and returns the job link for you to submit. |
+| **M7** | Liepin + Shixiseng | Extend the crawler and job pool beyond Boss直聘 to 猎聘 (Liepin) and 实习僧 (Shixiseng) behind the same adapter protocol and safety guarantees. |
+| **M8** | Polish / release | `GET /api/version`, an offline end-to-end acceptance test, product documentation, and repository hygiene. |
+
+## Architecture
+
+JobPilot runs as four services. Long-running browser work is deliberately **not**
+done inside the API process.
+
+```
+                      ┌──────────────────────────────┐
+   browser (8080) ──▶ │  web      nginx + built SPA   │  reverse-proxies /api
+                      └──────────────┬───────────────┘
+                                     │
+                      ┌──────────────▼───────────────┐
+                      │  api      FastAPI (uvicorn)   │  auth, resumes, matching,
+                      │           headless Chromium    │  materials, applications,
+                      │           for PDF export       │  crawl orchestration
+                      └───────┬───────────────┬───────┘
+                              │ shared DB     │ authenticated internal RPC
+                    ┌─────────▼──────┐  ┌─────▼──────────────────────────┐
+                    │ worker         │  │ browser (headed Chromium        │
+                    │ DB-backed crawl│  │ under Xvfb; per-user/site       │
+                    │ task loop      │  │ profiles; VNC for manual login) │
+                    └────────────────┘  └────────────────────────────────┘
+```
+
+| Service | Image | Host port | Purpose |
+| ------- | ----- | --------- | ------- |
+| `web` | `Dockerfile.web` (nginx) | `8080` | Serves the built SPA and reverse-proxies `/api` → `api:8000`. |
+| `api` | `Dockerfile.api` (uvicorn) | `8000` | FastAPI app; uses headless Chromium for PDF export and calls the `browser` service to drive crawler login. |
+| `worker` | `Dockerfile.api` (`python -m app.worker`) | — | Claims crawl tasks from the DB and drives the browser service; no host port. |
+| `browser` | `browser/Dockerfile` | `5900` (VNC, loopback only) | Headed Chromium under Xvfb with per-user/site profiles; authenticated internal RPC on `8765` (internal only). |
+
+The worker and browser are separate because the API must stay responsive: browser
+automation is slow, stateful, and must reuse the exact Chromium profile the user
+logged in with.
 
 ## Quickstart (Docker Compose)
 
 ```bash
-# 1. Create your environment file and set a real SERVER_SECRET.
+# 1. Create your environment file.
 cp .env.example .env
-#    Generate secrets, e.g.:
-#    python -c "import secrets; print(secrets.token_urlsafe(48))"
-#    REQUIRED for the crawler: also set BROWSER_WORKER_TOKEN to another random
-#    value. It is shared by api/worker/browser; the worker and login fail fast
-#    when BROWSER_SERVICE_URL is set but this token is empty.
 
-# 2. Build and start web, api, worker, and browser services.
+# 2. Set SERVER_SECRET (REQUIRED for a real deployment) — signs JWTs and
+#    one-off print tokens. Generate a strong random value:
+#    python -c "import secrets; print(secrets.token_urlsafe(48))"
+#
+#    If you leave it empty, JobPilot generates a dev key at ./data/.server_secret
+#    (mode 0600) and reuses it, printing a warning. Set it explicitly in prod.
+
+# 3. REQUIRED when you use the crawler / browser: also set BROWSER_WORKER_TOKEN
+#    to another random value. It is shared by api / worker / browser for
+#    authenticated internal RPC; the worker and login fail fast when
+#    BROWSER_SERVICE_URL is set but this token is empty.
+#    python -c "import secrets; print(secrets.token_urlsafe(48))"
+
+# 4. Optional but required for manual site login: set BROWSER_VNC_PASSWORD to
+#    enable the VNC bridge (headed Chromium over Xvfb). Without it, no VNC is
+#    started at all (fail-closed) and manual login is unavailable.
+
+# 5. Build and start web, api, worker, and browser.
 docker compose up -d --build
 
-# 3. Open the app, then register the first account (it becomes the admin).
+# 6. Open the app and register the first account (it becomes the admin).
 #    → http://localhost:8080
 ```
 
-After registering, open **Settings → LLM**, enter your `LLM_BASE_URL` /
-`LLM_API_KEY` / `LLM_MODEL` and save. The key is stored masked and a self-check
-verifies the endpoint.
+After registering, open **Settings → LLM** and enter `LLM_BASE_URL` /
+`LLM_API_KEY` / `LLM_MODEL`. The key is stored masked, and a self-check verifies
+the endpoint. Per-user settings take precedence field-by-field over the instance
+`LLM_*` environment defaults.
 
-To follow startup / health status:
+Follow startup / health:
 
 ```bash
 docker compose ps
 docker compose logs -f api
 ```
 
-### Resume import and parsing (M2)
-
-在 **简历列表 → 上传简历解析** 中可以导入已有简历。服务端支持以下文件类型（扩展名不区分大小写）：
-
-- PDF
-- DOCX
-- Markdown (`.md`)
-- plain text (`.txt`)
-
-单个文件最大为 **10 MiB**，提取后的文本最多 80,000 个字符。解析在请求期间完成：服务端先在本地提取文本，再将提取出的文本发送到当前用户配置的 OpenAI-compatible LLM，转换为 JSON Resume 数据。上传源文件和提取出的全文不会写入数据库、运行目录或日志，也不会在解析响应中返回。
-
-在使用上传解析前，请在 **Settings → LLM** 配置可用的 `LLM_BASE_URL`、`LLM_API_KEY` 和 `LLM_MODEL`。用户设置中的非空字段优先；未填写的字段会逐项回退到实例环境变量（`.env` 中的 `LLM_*`）。最终没有 API key 时，解析会提示配置错误。
-
-解析流程是 **上传 → 解析 → 预览 → 确认创建**：
-
-1. 选择文件并开始解析。
-2. 检查只读的识别结果预览和模型提示；建议简历名可以编辑。
-3. 点击“确认创建”后，才会调用现有简历创建接口并进入编辑器继续校对。
-4. 点击“取消”会清除预览，不会创建简历。
-
-扫描版或图片型 PDF **不支持 OCR**。如果 PDF 没有可复制的文本，解析会提示可能是扫描件；请改用可复制文本的 PDF、DOCX、Markdown 或 TXT。文件损坏、空文件或无法提取文本也会在调用 LLM 前拒绝。
-
-常见错误会返回明确的 HTTP 状态，且不会包含上游响应正文或简历原文：
-
-| 状态 | 情况 |
-| ----- | ----- |
-| `401` | 未登录 |
-| `415` | 文件类型不受支持 |
-| `413` | 文件超过 10 MiB，或提取文本超过上限 |
-| `422` | 文件无法提取文本、扫描 PDF（无 OCR），或未配置可用的 LLM key |
-| `502` | LLM 上游错误、返回格式错误或不是有效 JSON Resume |
-| `504` | LLM 请求超时 |
-
-API 镜像直接从 `backend/requirements.txt` 安装 `pdfplumber` 和 `python-multipart`；`pdfplumber` 不需要额外的 OCR 系统包。
-
-## Crawl + job pool (M3)
-
-M3 turns JobPilot into a job pool: save a site session, start a crawl with
-keywords/cities/page bounds, watch live progress, pause/resume/cancel, and browse
-the de-duplicated jobs saved per user. The first site is Boss直聘 (Boss Zhipin);
-additional sites implement the same adapter protocol.
-
-Compose runs four services: `web`, `api`, `worker`, and a headed `browser`.
-Long-running browser work is **not** done in the API process: a separate
-`worker` claims tasks from the database, and a separate `browser` service owns
-the headed Chromium profiles (see [What runs](#what-runs)).
-
-### Login in the loop (VNC)
-
-The API container has no display or browser profile, so the login flow is served
-by the `browser` service. A human completes the site login manually against the
-headed Chromium; JobPilot never asks for, types, or stores your site password.
-
-1. Configure `.env` (copy from `.env.example`) and set **both** `BROWSER_WORKER_TOKEN`
-   (a long random value shared by `api`/`worker`/`browser`) and `SERVER_SECRET`.
-   Set `BROWSER_VNC_PASSWORD` to enable the manual-login VNC — this is
-   **required**: if it is unset the VNC bridge is not started at all (fail-closed)
-   and manual login is unavailable. Optionally set `BROWSER_VNC_PORT` (default
-   `5900`). For any shared-host / VPS deployment you MUST set a strong
-   `BROWSER_VNC_PASSWORD` before enabling VNC.
-2. `docker compose up -d --build` and wait for `docker compose ps` to show
-   `api` and `browser` healthy.
-3. Connect a VNC viewer to `127.0.0.1:5900` (or your `BROWSER_VNC_PORT`). The
-   port is published on the host loopback only, and x11vnc only runs when
-   `BROWSER_VNC_PASSWORD` is set (fail-closed: no password means no VNC).
-4. In the app, start the Boss login. The API calls the browser service, which
-   opens the Boss sign-in page on the Xvfb display. In the VNC window, sign in
-   (and complete any challenge) **yourself**.
-5. The app polls the login state; once a logged-in marker is detected the session
-   becomes `ready` and its opaque `storage_ref` is stored server-side. You never
-   see or handle cookies/storage.
-
-### Session privacy and isolation
-
-- Each `(user, site)` pair gets its own persistent browser profile under the
-  `browser-profiles` volume; profiles are never shared across users or sites.
-- The opaque `storage_ref` lives only in `SiteSession` on the server. It is
-  returned **only** over the authenticated `api ↔ browser` internal RPC channel,
-  never in `LoginFlowOut`, other API payloads, or SSE events. No cookie or
-  storage value is ever serialized to an end user.
-- Saved jobs keep only structured fields and their source URL; page HTML, raw
-  page text, and credentials are never stored. SSE events carry fixed, safe
-  messages and bounded structured payloads.
-
-### Polite crawling, limits, and lifecycle
-
-- At most **one active crawl task per `(user, site)`**; task creation also
-  requires a `ready` site session.
-- The worker processes pages **sequentially** (no parallel hammering), bounded to
-  `MAX_CARDS_PER_PAGE = 100` job cards per page. The API caps `max_pages` at 100
-  and bounds the keyword/city/filter payload sizes.
-- Progress, checkpoints, and per-page job upserts are committed in a single
-  transaction at each page boundary, so a paused or interrupted task resumes
-  from the last committed page instead of re-crawling everything.
-- **Pause** stops at the next page boundary (never mid-detail); **resume**
-  continues from the checkpoint; **cancel** is terminal. Lease recovery re-queues
-  a task whose worker died. Keep page counts modest and respect the target site's
-  terms; this is a personal job-search tool, not a bulk scraper.
-
-### Supported Boss fields
-
-The Boss adapter extracts and normalizes: title, company, `company_info`, city,
-`salary_text` plus parsed `salary_min`/`salary_max`/`salary_unit`, experience
-text and `exp_level`, degree text and `degree_level`, tags, the job description
-(`jd`), source URL and site id (`external_id`/`source`) for de-duplication.
-Missing fields degrade safely to `null`; a broken selector surfaces a fixed
-adapter error and pauses/fails the task rather than guessing.
-
-### No CAPTCHA bypass / no anti-bot circumvention
-
-JobPilot **does not** solve, bypass, or defeat CAPTCHAs, and does not forge
-fingerprints, user agents, or other anti-bot signals to evade a site's controls.
-Login and any verification steps are completed manually by a human in the loop
-through the VNC window. Automation only reuses the session that the user
-authorized. This is an explicit non-goal.
-
-### What runs
-
-| Service | Image | Host port | Purpose |
-| -------- | ----- | --------- | ------- |
-| `web`    | `Dockerfile.web` (nginx) | `8080` | Serves the built SPA and reverse-proxies `/api` → `api:8000` |
-| `api`    | `Dockerfile.api` (uvicorn) | `8000` | FastAPI app; uses headless Chromium for PDF export and calls the `browser` service for crawler login |
-| `worker` | `Dockerfile.api` (`python -m app.worker`) | — | Claims crawl tasks from the DB and drives the browser service; no host port |
-| `browser` | `browser/Dockerfile` | `5900` (VNC, loopback) | Headed Chromium under Xvfb with per-user/site profiles and authenticated internal RPC on `8765` (internal only) |
-
-Runtime data (the SQLite database and, when `SERVER_SECRET` is unset, the
-auto-generated `.server_secret`) is persisted to `./data` on the host via the
-`./data:/app/data` bind mount, so rebuilding the containers never loses data.
-
-The `api` container runs as a non-root user (`uid 10001`) and `web` as the
-unprivileged nginx user. On a Linux host, make the bind-mounted data directory
-writable by that uid once (`sudo chown -R 10001:10001 data`) so SQLite can
-create its database.
-
-The `api` container reports healthy once `GET /api/health` returns `ok`. The
-`browser` service reports healthy only after it can actually launch a headed
-Chromium probe under Xvfb; `api` and `worker` wait for it, and `web` starts once
-`api` is healthy.
+The `api` container is healthy once `GET /api/health` returns `ok`. The `browser`
+service is healthy only after it can actually launch a headed Chromium probe under
+Xvfb; `api` and `worker` wait for it, and `web` starts once `api` is healthy.
 
 ### Optional: Postgres
 
-A Postgres 16 service is defined in `docker-compose.yml` behind the `postgres`
-profile, but it is **not** started by default (the backend defaults to SQLite):
+SQLite is the default and needs no extra service. A Postgres 16 service is defined
+behind the `postgres` profile but is **not** started by default:
 
 ```bash
 docker compose --profile postgres up -d
 ```
 
-Using it requires adding a Postgres driver to `backend/requirements.txt`
-(`psycopg[binary]`) and setting `DATABASE_URL` accordingly — see the comments in
+Using it requires adding a Postgres driver (`psycopg[binary]`) to
+`backend/requirements.txt` and pointing `DATABASE_URL` at it — see the comments in
 `docker-compose.yml` and `.env.example`.
 
-## Matching and reports (M4)
+## Feature walkthrough
 
-M4 scores each pooled job against one of your resumes and stores an explainable
-match report you can revisit. Matching is **deterministic and offline by
-default**: the rules engine needs no network and no LLM key.
+### Resume import, parse, edit, and export
 
-### Rules scoring
+- **Import & parse (M2):** *简历列表 → 上传简历解析* accepts PDF, DOCX, Markdown,
+  and plain text (≤ 10 MiB, ≤ 80,000 extracted characters). The server extracts
+  text locally, then sends only that text to *your* OpenAI-compatible LLM to
+  produce JSON-Resume data. The flow is **upload → parse → preview → confirm**:
+  nothing is created until you confirm. Uploaded files and extracted text are
+  never written to the DB, disk, or logs, and are not returned in the response.
+  Scanned/image PDFs are not OCR'd.
+- **Resume studio (M1):** a structured editor with live preview, two templates,
+  and export to **PDF / DOCX / Markdown / JSON**. PDF export renders over headless
+  Chromium with embedded CJK fonts.
+- Common parser errors are explicit and never echo upstream bodies or your resume
+  text: `401` not logged in, `415` unsupported type, `413` too large, `422`
+  unextractable/scanned or no LLM key, `502` upstream/format error, `504` timeout.
 
-Each dimension produces a score in `0..100`, a short detail, and has a fixed
-weight. The overall score is the weighted mean over the dimensions that actually
-have signal (weights are re-normalized); a dimension with no usable data is
-**neutral** (`score = null`), never a misleading zero.
+### Crawl sessions with human-in-the-loop login (M3, M7)
 
-| Dimension  | Weight | Compares |
-| ---------- | ------ | -------- |
-| `skills`   | 0.35 | resume skills/keywords vs job title + tags + JD tokens (case-insensitive, CJK-safe, bounded) |
-| `experience` | 0.20 | resume years/level vs job `exp_level`/experience text |
-| `education` | 0.10 | highest resume degree vs job `degree_level` |
-| `salary`   | 0.15 | job `salary_min`/`salary_max` vs your preferred range |
-| `location` | 0.10 | job city vs your preferred cities |
-| `remote`   | 0.10 | your remote preference vs job text |
+Sites: **Boss直聘 (boss)**, **猎聘 (liepin)**, **实习僧 (shixiseng)** — all behind
+the same adapter protocol, headed-browser boundary, and safety guarantees.
 
-Verdict thresholds: **strong** ≥ 80, **good** ≥ 60, **fair** ≥ 40, otherwise
-**weak**. When no dimension has any signal the score is `0`/`weak` with a reason
-explaining the insufficient data. All output text is bounded and derived only
-from stored structured fields; raw page HTML is never read.
+1. In the app, start login for a chosen site. The API calls the browser service,
+   which opens that site's sign-in page on the Xvfb display.
+2. Connect a VNC viewer to `127.0.0.1:5900` (or `BROWSER_VNC_PORT`) and sign in
+   — **yourself**, completing any challenge manually. The port is published on the
+   host loopback only; x11vnc runs only when `BROWSER_VNC_PASSWORD` is set.
+3. JobPilot polls the login state; once a logged-in marker is detected the session
+   becomes `ready` and its opaque `storage_ref` is stored server-side. You never
+   see or handle cookies/storage.
+4. Each `(user, site)` pair gets its own persistent Chromium profile under the
+   `browser-profiles` volume — never shared across users or sites.
 
-### Optional LLM review (hybrid, with safe fallback)
+### Job pool (M3, M7)
 
-If you enable LLM review (the `使用 LLM 增强` checkbox in the job pool, or
-`use_llm: true`), JobPilot asks **your own** OpenAI-compatible endpoint — the same
-per-user LLM config used elsewhere — for a second opinion and blends it 50/50
-with the rules score: `final = round(0.5*rules + 0.5*llm)`, `engine = "hybrid"`.
-If LLM review is requested but **no usable LLM config** is available (an absent
-or empty `base_url`/`api_key`/`model`), the LLM is skipped entirely: you get the
-pure rules report (`engine = "rules"`) with **no warning reason**. Only when a
-usable config is **attempted but fails** — timeout, upstream error, a malformed
-`base_url`, or invalid output — does JobPilot fall back to the pure rules report
-(`engine = "rules"`) and add **one bounded warning reason**: **no crash, no 500,
-no partial write**. The API key is only ever sent in the request's
-`Authorization` header; it is never logged, echoed in an error, or returned in a
-report.
+Start a crawl with keywords/cities/page bounds, watch live progress
+(SSE), then pause/resume/cancel and browse the de-duplicated jobs saved per user.
+A site selector mirrors the site registry and scopes the pool to the current site.
 
-### Batch bound
+- At most **one active crawl task per `(user, site)`**, requiring a `ready`
+  session for that same site.
+- The worker processes pages **sequentially** (no parallel hammering), bounded to
+  `MAX_CARDS_PER_PAGE = 100` cards/page; the API caps `max_pages` at 100.
+- Progress and per-page job upserts commit in one transaction at each page
+  boundary, so a paused/interrupted task resumes from the last committed page.
+- Saved jobs keep only structured fields and the source URL — page HTML, raw text,
+  and credentials are never stored.
 
-`POST /api/match/batch` scores **at most 50 jobs per call** (a larger request is
-capped and the surplus counted as `skipped`), and only your own jobs. Jobs owned
-by another user, or that don't exist, are skipped and never leaked.
+### Matching (M4)
 
-### Untrusted job and resume text
+Score a pooled job against one of your resumes. Matching is **deterministic and
+offline by default** — the rules engine needs no network and no LLM key. Each
+dimension (skills 0.35, experience 0.20, salary 0.15, education 0.10,
+location 0.10, remote 0.10) contributes `0..100`; the overall score is a
+weighted mean over dimensions that actually have signal. Verdicts: **strong**
+≥ 80, **good** ≥ 60, **fair** ≥ 40, else **weak**. Optionally enable LLM review to
+blend a second opinion 50/50 with the rules score, with a safe fallback to the
+pure rules report on failure. Reports are stored per `(user, job, resume)` and are
+fully user-scoped.
 
-Job descriptions and resume text are treated strictly as **untrusted data**. They
-are bounded/truncated before use, never executed, never copied into error
-messages, and passed to the LLM only as clearly delimited data, with a system
-prompt that forbids following embedded instructions or inventing facts.
+### Tailored materials (M5)
 
-### User-scoped reports
+From a job + resume, generate a **tailored resume**, an application **greeting**,
+and a short **cover note**. The deterministic builders are offline and
+**never invent facts** — employers, schools, dates, and skills are copied only from
+your base resume, and optional LLM output is folded back onto it so fabrications
+cannot survive. Output is bounded and display-safe. Materials are unique per
+`(user, job, resume, kind)`, so regenerating updates one row.
 
-Every match report belongs to a user and is keyed by `(user, job, resume)`, so
-re-matching the same triplet **updates one row** instead of accumulating
-duplicates. Every read and write is user-scoped: another user's job, resume, or
-report returns a fixed **404**, and `MatchReportOut` exposes only derived fields
-(score, verdict, dimensions, matched/missing skills, reasons, gaps, engine,
-model, timestamps) — never raw job fields or credentials.
+### Applications board (M6)
 
-Endpoints: `POST /api/jobs/{id}/match`, `POST /api/match/batch`,
-`GET /api/matches`, `GET /api/matches/{id}`, `GET /api/jobs/{id}/match`.
+Turn a matched job into a tracked application on a kanban board:
+`saved → preparing → applied → interviewing → offer`, with `rejected` / `archived`
+branches. Every status move appends one timeline event, and `applied_at` is stamped
+only the first time. **准备投递 / Prepare** is a *semi-automatic* assist: it ensures
+the tailored materials exist, records the application in `preparing`, and returns
+`{application, job_url, materials}` so **you** open the posting and submit it. The
+prepare route is read-only toward the recruitment site — it never navigates, fills
+a form, or submits anything.
 
-## M5 Tailored materials
+## Security & privacy
 
-M5 turns a pooled job plus one of your resumes into reusable **materials**: a
-tailored resume variant, a short application greeting (招呼语), and a short cover
-note. Materials are **deterministic and offline by default** — the rules/template
-builders need no network and no LLM key — and can optionally use your own LLM for
-higher-quality output, with a safe fallback.
+- **Per-user isolation:** every resume, job, match report, material, application,
+  and site session is scoped to its owner. Another user's resource returns a fixed
+  `404` (never a different status that leaks existence).
+- **No cookies / storage / raw page data to end users:** the opaque `storage_ref`
+  lives only in server-side `SiteSession` and crosses only the authenticated
+  `api ↔ browser` internal RPC channel. Cookies, storage, page HTML, and raw text
+  are never serialized to an API response or SSE event.
+- **Headed browser only:** live site work runs in the separate `browser` service
+  under Xvfb. There is no headless site crawling.
+- **Explicitly NO CAPTCHA / anti-bot bypass:** JobPilot does not solve, bypass, or
+  defeat CAPTCHAs, and does not forge fingerprints, user agents, or other anti-bot
+  signals. Login and any verification are done manually by a human in the loop
+  through VNC; automation only reuses the session you authorized.
+- **Explicitly NO automatic submission:** there is no auto-apply, auto-fill, or
+  crawler-driven application endpoint. JobPilot records the statuses and notes you
+  report; you submit applications yourself.
+- **No credential handling:** JobPilot never asks for, types, or stores your site
+  passwords. LLM API keys are stored masked, sent only in request `Authorization`
+  headers, and never logged or echoed in errors.
 
-### Deterministic builders (no LLM, no network)
+Treat this as a **personal job-search tool**. Keep page counts modest and respect
+each site's terms of service.
 
-The builders read only structured, stored fields (the JSON-Resume `data` dict and
-the job's title/tags/JD) and never the raw page HTML. The tailored resume keeps
-the base JSON Resume structure verbatim, rewrites only `summary` to reference the
-target role/company plus your real matched skills, and stably reorders `skills` so
-job-relevant entries come first. Output is display-safe and bounded:
-`summary` ≤ 300 characters, greeting ≤ 300 characters, cover note ≤ 1200
-characters. If the base resume has no skills, the summary stays neutral.
+## Data & backup
 
-### Non-fabrication rule
+Runtime data lives on the host and survives image rebuilds:
 
-Materials **never invent facts**. Employers, schools, dates, and skills are copied
-only from your base resume; the deterministic builders and the LLM path both
-enforce this — the LLM's structured sections are folded back onto the base resume,
-so a fabricated employer/school/date/skill cannot survive. Base resume and job
-text are treated as **untrusted data**: they are never executed and are passed to
-the LLM only as clearly delimited data with a system prompt forbidding embedded
-instructions or invented facts.
+- `./data` (bind mount) holds the **SQLite database** (`data/app.db`) and, when
+  `SERVER_SECRET` is unset, the auto-generated `data/.server_secret` (mode 0600).
+- The `browser-profiles` named volume holds per-user/site Chromium profiles
+  (already-authorized site sessions).
 
-### Optional LLM (safe fallback, no key exposure)
+To back up, copy `./data` and the `browser-profiles` volume while the stack is
+stopped (or use a consistent SQLite snapshot). To restore, place them back and
+start the stack; sessions and the database return as they were.
 
-Tick **使用 LLM** (or send `use_llm: true`) to generate with **your own**
-OpenAI-compatible endpoint — the same per-user LLM config used elsewhere. When no
-usable config exists (an absent/empty `base_url`/`api_key`/`model`), the LLM is
-skipped entirely and you get the deterministic output (`engine = "rules"`) with no
-warning. When a usable config is **attempted but fails** — timeout, upstream
-error, malformed `base_url`, or invalid output — JobPilot falls back to the
-deterministic content (`engine = "rules"`) with **one bounded warning**: no
-crash, no 500, no partial write. The API key is only ever sent in the request's
-`Authorization` header; it is never logged, echoed in an error, or returned in a
-material.
+On a Linux host, make the bind-mounted data directory writable by the api
+container's uid once: `sudo chown -R 10001:10001 data` (the api runs as uid
+10001; web runs as the unprivileged nginx user).
 
-### Idempotent, user-scoped materials
+## Troubleshooting
 
-Each material is unique per `(user, job, resume, kind)`, so regenerating the same
-combination **updates that one row** instead of accumulating duplicates. Every
-route is user-scoped: generating for, reading, or deleting another user's job or
-material returns a fixed **404**, and `MaterialOut` exposes only its allow-listed
-fields (id, job_id, resume_id, kind, content, text, engine, model, timestamps) —
-never raw job fields, LLM keys, or credentials.
+| Symptom | Cause / fix |
+| ------- | ----------- |
+| Worker/login fails fast with a token error | `BROWSER_WORKER_TOKEN` is empty while `BROWSER_SERVICE_URL` is set. Set a long random `BROWSER_WORKER_TOKEN` shared by api/worker/browser. |
+| VNC is unreachable / manual login unavailable | `BROWSER_VNC_PASSWORD` is unset, so x11vnc is not started (fail-closed). Set it and restart the `browser` service. |
+| `docker compose up --build` fails pulling base images or fonts | Image builds need reachable base images and CDNs (e.g. Playwright/Chromium and font packages). Build in an environment with network/CDN access, or pre-pull the bases. |
+| Crawl finds few/no jobs or pauses with an adapter error | Live-site selectors are approximate and can drift when a site changes its DOM. See *Known limitations*. |
+| PDF export missing CJK glyphs | The api image installs CJK fonts; run the `smoke.sh` PDF check to confirm the fonts and Chromium are present. |
 
-Endpoints: `POST /api/jobs/{id}/materials` (body `{kind, resume_id?, use_llm?}`),
-`GET /api/materials`, `GET /api/materials/{id}`, `DELETE /api/materials/{id}`.
+## Known limitations
 
-### Job-pool generate / copy flow
-
-In the job pool's match/detail area, use **生成招呼语** or **生成定制简历** for a
-chosen job (optionally with the **使用 LLM** toggle). The generated greeting is
-shown as plain text with a **copy** button, and the tailored resume shows a
-summary + skills preview; regenerating refreshes the view. All content is
-rendered as text — no `dangerouslySetInnerHTML`, no token in URLs.
-
-## M6 Applications and kanban
-
-M6 turns a matched job into a tracked application you manage on a kanban board and
-adds a **semi-automatic prepare** assist. It is deliberately *semi*-automatic: the
-app prepares your materials and hands you the job link, and **you** open the site
-and submit the application yourself.
-
-### Statuses and workflow
-
-Each application has one status on the board. The main flow is:
-
-`saved → preparing → applied → interviewing → offer`
-
-with `rejected` and `archived` as terminal-ish branches (you can move to either
-from any status). Re-opening an `archived` application straight into `applied` or
-`offer` is blocked — go back through an earlier state first. Every accepted status
-move appends exactly **one contiguous timeline event** (`sequence` 1, 2, 3, …), and
-`applied_at` is stamped **only the first time** the application enters `applied`;
-re-entering `applied` never overwrites the original timestamp. An unknown or
-blocked status is rejected with a fixed **422**.
-
-### Semi-automatic prepare (you submit)
-
-**准备投递 / Prepare** (`POST /api/applications/prepare`) is the "semi-automatic
-apply" assist. For one owned job (optionally with a chosen resume) it:
-
-1. ensures the tailored-resume and greeting **materials** exist, generating only
-   the missing ones through the M5 engine (deterministic by default, optional LLM
-   with the usual safe fallback);
-2. records the application and moves it to **preparing** with one timeline event;
-3. returns `{application, job_url, materials}` — the **job link** plus the prepared
-   materials, so you can open the posting and paste/submit them yourself.
-
-The prepare route is read-only with respect to the recruitment site: it never
-navigates, fills a form, or submits anything. The `job_url` is only returned for an
-explicit, user-clicked **打开岗位 / Open job** link (`target="_blank"`,
-`rel="noopener"`).
-
-### No automatic submission / no anti-bot bypass
-
-JobPilot **does not** submit applications automatically, and **does not** solve,
-bypass, or defeat CAPTCHAs or other anti-bot controls. There is no auto-submit,
-auto-fill, or crawler-driven application endpoint: the API only *records* the
-statuses and notes you report, and the only outbound browser work in the product is
-the human-in-the-loop crawl/login described in [M3](#no-captcha-bypass--no-anti-bot-circumvention).
-Credentials and CAPTCHAs are never handled for you. This is an explicit non-goal.
-
-### User-scoped, idempotent applications
-
-One application per `(user, job)`: re-creating it returns the existing row instead
-of inserting a duplicate. Every read, write, and delete is scoped to the caller, and
-another user's job, resume, or application always returns a fixed **404** (never a
-different status that would leak existence). `ApplicationOut` is an explicit
-allow-list: the application's own fields, a compact job summary (`id`, `title`,
-`company`, `city`, `url`, `site`), an optional match score and the event timeline —
-never raw job fields (`raw`, `jd`, salary data), LLM keys, or credentials. Deleting
-an application returns **204** and removes its timeline events; a repeat delete is
-**404**.
-
-### Kanban board + open link
-
-The `/applications` page renders a kanban board grouped by status. Cards show the
-job title/company and optional match score, let you move status and edit notes, run
-**准备投递** (prepare), and click **打开岗位** to open the original job posting. All
-content is rendered as plain text — no `dangerouslySetInnerHTML`, no token in URLs,
-no site navigation except the explicit user-clicked link.
-
-Endpoints: `POST /api/applications`, `POST /api/applications/prepare`,
-`GET /api/applications` (query `status?`, `limit`, `offset`),
-`GET /api/applications/{id}`, `PATCH /api/applications/{id}` (body `{status?,
-notes?}`), `DELETE /api/applications/{id}`.
-
-## M7 Additional job sites
-
-M7 extends the crawler and job pool beyond Boss直聘 to two more sites through the
-same adapter protocol, headed-browser session boundary, and worker/engine — with
-the exact same safety guarantees. The supported sites are:
-
-| Site | Id | Notes |
-| ---- | -- | ----- |
-| Boss直聘 | `boss` | The original M3 adapter |
-| 猎聘 (Liepin) | `liepin` | Same protocol, fixture-tested |
-| 实习僧 (Shixiseng) | `shixiseng` | Same protocol, fixture-tested |
-
-A single source of truth (`backend/app/crawler/sites.py`) maps each site id to its
-display name, real human login page, and navigation host allowlist. The worker
-builds one adapter per registry site (failing loudly on a wiring gap), and the
-browser service only ever navigates to registry hosts over `https`.
-
-### Per-site login in the loop
-
-Login stays human-in-the-loop **per site**: start the login for a chosen site,
-sign in yourself in the VNC window, and JobPilot polls that site's session until a
-logged-in marker is detected. Each `(user, site)` pair keeps its own browser
-profile and opaque `storage_ref`; no cookie/storage value ever crosses the API
-boundary. A crawl task requires a `ready` session for **the same** site.
-
-### Same safety guarantees
-
-The extra sites are **not** special-cased for anti-bot bypass. For every site:
-
-- **No CAPTCHA solving/bypass** and **no anti-bot circumvention** — you complete
-  any challenge manually in the VNC window; automation only reuses the session you
-  authorized.
-- **No headless site crawling** — crawling runs in the separate headed browser
-  service, never in the API process.
-- **No credential handling** — JobPilot never asks for, types, or stores your site
-  passwords; only the structured job fields and source URL are saved (page HTML,
-  raw text, cookies, and credentials are never stored or returned).
-
-### Fixture-only tests
-
-All adapter and contract tests are **fixture-only** and make **no network calls**:
-each adapter parses bundled/inline HTML through a local fake `BrowserContext`, and
-the contract tests assert SiteId/registry alignment, per-site adapter presence,
-the browser host allowlist, unknown-site `400`, and canonical `JobRecord`
-normalization (salary/experience/degree/tags/canonical URL).
-
-### Multi-site selection in the job pool
-
-The job pool has a site selector listing every supported site (mirroring the
-registry). Switching sites shows that site's session status, scopes the job list
-to the chosen site, and creates/labels crawl tasks per site. `GET
-/api/site-sessions?site=<id>` returns just that site's status (an unknown site is
-a fixed `400`), while omitting `site` lists them all.
-
-Endpoints are unchanged: `POST /api/crawl-tasks`, `GET /api/crawl-tasks`,
-`GET /api/site-sessions`, `POST /api/site-sessions/{site}/login`, and the job pool
-`GET /api/jobs` (with a `site` filter).
+- **SQLite by default; Postgres optional.** SQLite is perfect for a single-user
+  self-hosted instance. Postgres is provided behind a profile but needs a driver
+  added to `backend/requirements.txt` and a `DATABASE_URL` change.
+- **Live-site selectors are approximate and need tuning.** Boss/Liepin/Shixiseng
+  adapters are fixture-tested offline; real DOM changes on those sites may require
+  selector updates. Missing fields degrade safely to `null`, and a broken selector
+  surfaces a fixed adapter error rather than guessing.
+- **No OCR.** Scanned/image PDFs are rejected; use a text-based PDF, DOCX, MD, or
+  TXT.
+- **Single active crawl per `(user, site)`.** Crawls are intentionally sequential
+  and rate-limited; this is a personal tool, not a bulk scraper.
+- **No auto-apply / no CAPTCHA bypass**, by design — see *Security & privacy*.
 
 ## Smoke test
 
-`scripts/smoke.sh` drives the running stack end-to-end: it registers a fresh
-user, creates a resume (with a known Chinese name, `朱文宇`), checks
-`/api/health`, and downloads the JSON, DOCX, Markdown and PDF exports, asserting
-each response `Content-Type`. The PDF is additionally text-extracted (via
-`pdftotext` in the api container or a `pypdf` fallback) to assert the Chinese
-name is really present — catching missing CJK fonts. It needs only `bash`,
-`curl` and `sed` (no `jq`).
+`scripts/smoke.sh` drives the running stack end-to-end: it registers a fresh user,
+creates a resume with a known Chinese name (`朱文宇`), checks `/api/health`, and
+downloads the JSON, DOCX, Markdown, and PDF exports, asserting each response
+`Content-Type`. The PDF is text-extracted to assert the Chinese name is really
+present (catching missing CJK fonts). It needs only `bash`, `curl`, and `sed`.
 
 ```bash
-bash scripts/smoke.sh                          # against http://localhost:8080
-BASE_URL=http://localhost:8000 bash scripts/smoke.sh   # against the api directly
+bash scripts/smoke.sh                                   # against http://localhost:8080
+BASE_URL=http://localhost:8000 bash scripts/smoke.sh    # against the api directly
 ```
 
 ## Local development (without Docker)
@@ -505,8 +302,9 @@ npm install
 npm run dev      # http://localhost:5173, proxies /api to :8000
 ```
 
-Set `SERVER_SECRET` (and optionally `DATABASE_URL`) in your shell or a `backend/.env`.
-For PDF export locally, install Chromium once: `python -m playwright install chromium`.
+Set `SERVER_SECRET` (and optionally `DATABASE_URL`) in your shell or a
+`backend/.env`. For local PDF export, install Chromium once:
+`python -m playwright install chromium`.
 
 ## Project layout
 
@@ -519,4 +317,6 @@ Dockerfile.api      API image (uvicorn + Playwright Chromium; also runs the work
 Dockerfile.web      Web image (Vite build → nginx)
 docker-compose.yml  web + api + worker + browser (+ optional postgres profile)
 .env.example        Environment template (copy to .env)
+VERSION             Release version (0.8.0)
+CHANGELOG.md        Milestone-by-milestone changes
 ```
