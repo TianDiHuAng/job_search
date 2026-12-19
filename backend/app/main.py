@@ -11,6 +11,7 @@ from app.routers import (
     crawler,
     export,
     matching,
+    materials,
     resume_parser,
     resumes,
     settings,
@@ -51,6 +52,7 @@ def create_app() -> FastAPI:
     app.include_router(export.router)
     app.include_router(crawler.router)
     app.include_router(matching.router)
+    app.include_router(materials.router)
 
     return app
 
