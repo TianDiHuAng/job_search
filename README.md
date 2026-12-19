@@ -230,10 +230,13 @@ If you enable LLM review (the `使用 LLM 增强` checkbox in the job pool, or
 `use_llm: true`), JobPilot asks **your own** OpenAI-compatible endpoint — the same
 per-user LLM config used elsewhere — for a second opinion and blends it 50/50
 with the rules score: `final = round(0.5*rules + 0.5*llm)`, `engine = "hybrid"`.
-On **any** LLM failure — timeout, upstream error, malformed or unusable config
-(including a bad `base_url`), or invalid output — it silently falls back to the
-pure rules report (`engine = "rules"`) with one bounded warning reason: **no
-crash, no 500, no partial write**. The API key is only ever sent in the request's
+If LLM review is requested but **no usable LLM config** is available (an absent
+or empty `base_url`/`api_key`/`model`), the LLM is skipped entirely: you get the
+pure rules report (`engine = "rules"`) with **no warning reason**. Only when a
+usable config is **attempted but fails** — timeout, upstream error, a malformed
+`base_url`, or invalid output — does JobPilot fall back to the pure rules report
+(`engine = "rules"`) and add **one bounded warning reason**: **no crash, no 500,
+no partial write**. The API key is only ever sent in the request's
 `Authorization` header; it is never logged, echoed in an error, or returned in a
 report.
 

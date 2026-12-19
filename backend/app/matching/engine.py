@@ -6,9 +6,12 @@
   :func:`app.matching.rules.score_match`;
 * when ``use_llm`` is set and the user's LLM config is usable, asks the LLM for
   an assessment and blends it 50/50 with the rules score (``engine="hybrid"``);
-* on **any** LLM failure (timeout, upstream error, malformed/invalid output, bad
-  config) silently returns the pure rules report (``engine="rules"``) with one
-  bounded warning reason — never raising and never writing partial state.
+* when ``use_llm`` is set but **no usable config** exists, skips the LLM entirely
+  and returns the pure rules report (``engine="rules"``) with **no** warning;
+* when a usable config is **attempted but fails** (timeout, upstream error,
+  malformed/invalid output), returns the pure rules report (``engine="rules"``)
+  with one bounded warning reason — never raising and never writing partial
+  state.
 
 The return value is a plain ``dict`` of :class:`app.models.MatchReport` column
 values; the repository layer performs the upsert.
@@ -284,6 +287,21 @@ def build_report(
         return _rules_fallback(base, f"{_FALLBACK_WARNING}：{exc}")
 
     blended = max(0, min(100, round(0.5 * rules.score + 0.5 * review.score)))
+    # The rules report's headline (``综合匹配得分 {rules.score}``) describes only
+    # the rules score, so reusing it verbatim would contradict the blended
+    # ``score``/``verdict``. Drop it and lead with a headline that states the
+    # blended score and its 0.5/0.5 composition. The dimension breakdown stays
+    # rules-derived (per the design), so label that honestly in hybrid mode.
+    rules_reasons = [
+        reason
+        for reason in rules.reasons
+        if not reason.startswith("综合匹配得分")
+    ]
+    headline = (
+        f"综合评分 {blended}"
+        f"（0.5×规则 {rules.score} + 0.5×AI {review.score}）"
+    )
+    dimension_note = "各维度分为规则评分，仅综合分与建议经 AI 复核"
     return ReportData(
         user_id=base["user_id"],
         job_id=base["job_id"],
@@ -298,8 +316,8 @@ def build_report(
             rules.missing_skills, review.missing_skills, MAX_MISSING_SKILLS
         ),
         reasons=_merge(
-            rules.reasons,
-            [f"AI评审：{reason}" for reason in review.reasons],
+            [headline, dimension_note],
+            rules_reasons + [f"AI评审：{reason}" for reason in review.reasons],
             MAX_REASONS,
         ),
         gaps=_merge(rules.gaps, review.gaps, MAX_GAPS),

@@ -466,23 +466,31 @@ def _score_skills(
     job: Any, resume_data: dict[str, Any]
 ) -> tuple[int | None, str, list[str], list[str]]:
     phrases = _resume_skill_phrases(resume_data)
+    # The skills-coverage denominator is the resume's *skill/keyword* vocabulary
+    # (the skills list), never the free-text summary. Including the summary would
+    # let a verbose, unrelated summary dilute an otherwise strong match, and a
+    # headline-only resume with no skills list would otherwise score a misleading
+    # 100 from its headline tokens alone.
+    skill_tokens = set(_tokens(" ".join(phrases)))
+    # Full resume text is still used to decide which job tokens are genuinely
+    # absent (missing-skills) and to suppress CJK boundary-noise bigrams.
     resume_text = _resume_text(resume_data)
     resume_tokens = set(_tokens(resume_text))
     job_text = _job_text(job)
     job_tokens = set(_tokens(job_text))
 
-    # No resume skill signal -> neutral rather than a misleading zero.
-    if not resume_tokens:
+    # No resume skill/keyword signal -> neutral rather than a misleading zero.
+    if not skill_tokens:
         return None, "简历缺少可用于技能匹配的技能/关键词信息", [], []
     if not job_tokens:
         return None, "岗位缺少可用于技能匹配的文本信息", [], []
 
-    intersection = resume_tokens & job_tokens
+    intersection = skill_tokens & job_tokens
     # Score by RESUME coverage: how much of the resume's skill vocabulary the
-    # job actually asks for. Dividing by the (often huge) job token count would
-    # systematically under-score, and is especially wrong for CJK bigrams that
-    # multiply the job side.
-    coverage = len(intersection) / len(resume_tokens)
+    # job actually asks for. The denominator is the skills list only, so a long
+    # summary cannot dilute the score; dividing by the job token count would
+    # systematically under-score (especially for CJK bigrams).
+    coverage = len(intersection) / len(skill_tokens)
     score = _clamp(round(coverage * 100))
 
     job_text_lower = job_text.lower()

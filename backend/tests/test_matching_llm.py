@@ -140,6 +140,60 @@ def test_valid_llm_review_blends_into_hybrid(monkeypatch: pytest.MonkeyPatch) ->
     assert report["resume_id"] == 11
 
 
+def test_hybrid_reasons_reflect_blended_score_and_label_dimensions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The hybrid headline must describe the blended score, not the rules score."""
+    content = json.dumps(
+        {
+            "score": 95,
+            "verdict": "strong",
+            "reasons": ["AI 认为技能高度匹配"],
+            "gaps": [],
+            "matched_skills": ["Python", "SQL"],
+            "missing_skills": [],
+        },
+        ensure_ascii=False,
+    )
+    _patch_transport(monkeypatch, lambda request: _completion(content))
+
+    job, resume = _job(), _resume()
+    rules = score_match(job, resume.data, None)
+    report = build_report(1, job, resume, None, use_llm=True, llm_config=_config())
+    blended = round(0.5 * rules.score + 0.5 * 95)
+
+    assert report["engine"] == "hybrid"
+    assert report["score"] == blended
+
+    headline = report["reasons"][0]
+    # Headline reflects the blended report score, not the stale rules score.
+    assert str(blended) in headline
+    # The 0.5/0.5 composition is spelled out with both contributing numbers.
+    assert "0.5" in headline
+    assert str(rules.score) in headline
+    assert "95" in headline
+    # The old rules-score headline must be gone from every reason.
+    assert not headline.startswith("综合匹配得分")
+    assert all(not r.startswith("综合匹配得分") for r in report["reasons"])
+    # A reason clearly labels the dimension breakdown as rules-based.
+    assert any("维度" in r and "规则" in r for r in report["reasons"])
+    # Reasons stay bounded and de-duplicated.
+    assert len(report["reasons"]) <= 12
+    assert len(set(report["reasons"])) == len(report["reasons"])
+
+
+def test_pure_rules_reasons_keep_the_original_headline() -> None:
+    """The deterministic rules path is unchanged by the hybrid-reason rework."""
+    job, resume = _job(), _resume()
+    rules = score_match(job, resume.data, None)
+
+    report = build_report(1, job, resume, None, use_llm=False)
+
+    assert report["engine"] == "rules"
+    assert report["reasons"] == rules.reasons
+    assert report["reasons"][0] == f"综合匹配得分 {rules.score}"
+
+
 def test_llm_review_returns_validated_score(monkeypatch: pytest.MonkeyPatch) -> None:
     content = json.dumps(
         {

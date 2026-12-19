@@ -274,6 +274,69 @@ def test_score_match_skills_lists_are_bounded():
     assert 0 <= result.score <= 100
 
 
+# ---------------------------------------------------------------------------
+# Skills denominator: skills list only, never the free-text summary
+# ---------------------------------------------------------------------------
+
+
+def test_skills_score_is_not_diluted_by_a_long_summary():
+    """Identical skills + an unrelated long summary must not change the score."""
+    job = _plain_job(
+        title="Python Developer",
+        tags=["Python", "SQL", "Django"],
+        jd="Python SQL Django REST backend",
+    )
+    skills = [
+        {"name": "Python", "keywords": ["SQL", "Django"]},
+        {"name": "REST"},
+    ]
+    without_summary = {
+        "basics": {"headline": "Python Developer"},
+        "summary": "",
+        "skills": skills,
+    }
+    # A verbose, entirely unrelated summary padded well past any token bound.
+    padded_summary = (
+        " ".join(f"unrelated{i}" for i in range(400))
+        + " 我热衷于各类与岗位无关的个人兴趣与生活描述，与本职位所需技能无关。"
+    )
+    with_summary = {
+        "basics": {"headline": "Python Developer"},
+        "summary": padded_summary,
+        "skills": skills,
+    }
+
+    empty_result = score_match(job, without_summary, None)
+    long_result = score_match(job, with_summary, None)
+
+    # The summary must not enter the skills-coverage denominator, so the skills
+    # dimension (and therefore the overall score) is identical.
+    assert (
+        long_result.dimensions["skills"]["score"]
+        == empty_result.dimensions["skills"]["score"]
+    )
+    assert long_result.score == empty_result.score
+    assert empty_result.dimensions["skills"]["score"] is not None
+
+
+def test_headline_only_resume_without_skills_is_not_false_strong():
+    """A resume with only a headline and no skills must not score a false 100."""
+    job = _plain_job(
+        title="Python Developer",
+        tags=["Python", "SQL"],
+        jd="Python SQL backend",
+    )
+    resume = {"basics": {"headline": "Python SQL Developer"}, "summary": ""}
+
+    result = score_match(job, resume, None)
+
+    # No skills/keyword list -> the skills dimension is neutral (documented),
+    # never a misleading 100 derived solely from headline tokens.
+    assert result.dimensions["skills"]["score"] is None
+    assert result.verdict != "strong"
+    assert result.score < 80
+
+
 def test_score_match_handles_cjk_tokens():
     job = _plain_job(
         title="后端开发工程师",
