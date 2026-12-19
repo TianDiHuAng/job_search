@@ -173,6 +173,25 @@ def test_unknown_login_flow_is_404_and_unsupported_site_rejected(api, auth):
     assert api.post("/api/site-sessions/unknown/login", headers=auth).status_code == 400
 
 
+def test_list_site_sessions_optional_site_filter(api, auth, engine):
+    user_id = _user_id(api, auth)
+    _seed_session(engine, user_id, site="liepin", status="ready")
+
+    # Valid site -> only that site's status row.
+    only = api.get("/api/site-sessions", headers=auth, params={"site": "liepin"})
+    assert only.status_code == 200
+    assert [row["site"] for row in only.json()] == ["liepin"]
+    assert only.json()[0]["status"] == "ready"
+
+    # Unsupported site -> fixed 400.
+    unknown = api.get("/api/site-sessions", headers=auth, params={"site": "unknown"})
+    assert unknown.status_code == 400
+
+    # Omitted -> every supported site.
+    all_rows = api.get("/api/site-sessions", headers=auth).json()
+    assert {row["site"] for row in all_rows} == {"boss", "liepin", "shixiseng"}
+
+
 def test_preference_roundtrip_and_user_isolation(api, auth, other):
     put = api.put(
         "/api/preferences",

@@ -459,9 +459,19 @@ def _login_payload(flow: Any) -> LoginFlowOut:
 
 @router.get("/site-sessions", response_model=list[SessionOut])
 def list_site_sessions(
+    site: str | None = None,
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ) -> list[SessionOut]:
+    # Optional ``site`` filter mirrors the frontend ``listSiteSessions(site?)``
+    # contract: when provided it must be a supported site (a fixed 400 otherwise)
+    # and only that site's status row is returned; when omitted every supported
+    # site is listed, exactly as before.
+    if site is not None:
+        _require_site(site)
+        targets = [site]
+    else:
+        targets = sorted(_SUPPORTED_SITES)
     rows = {
         row.site: row
         for row in session.exec(
@@ -469,10 +479,17 @@ def list_site_sessions(
         ).all()
     }
     result: list[SessionOut] = []
-    for site in sorted(_SUPPORTED_SITES):
-        row = rows.get(site)
+    for site_id in targets:
+        row = rows.get(site_id)
         if row is None:
-            result.append(SessionOut(site=site, status="needs_login", last_error=None, updated_at=None))
+            result.append(
+                SessionOut(
+                    site=site_id,
+                    status="needs_login",
+                    last_error=None,
+                    updated_at=None,
+                )
+            )
         else:
             result.append(
                 SessionOut(

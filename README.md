@@ -27,6 +27,12 @@ tailored materials and returns the job link for you to submit yourself. It
 **never** submits an application automatically and **never** bypasses
 anti-bot/CAPTCHA controls (see [M6 Applications and kanban](#m6-applications-and-kanban)).
 
+**M7 — Additional job sites** extends the crawler and job pool beyond Boss直聘 to
+猎聘 (Liepin) and 实习僧 (Shixiseng) behind the same adapter protocol, headed-browser
+session boundary, and no-bypass safety guarantees, with per-site
+human-in-the-loop login and a multi-site job-pool selector (see
+[M7 Additional job sites](#m7-additional-job-sites)).
+
 ## Quickstart (Docker Compose)
 
 ```bash
@@ -408,6 +414,64 @@ Endpoints: `POST /api/applications`, `POST /api/applications/prepare`,
 `GET /api/applications` (query `status?`, `limit`, `offset`),
 `GET /api/applications/{id}`, `PATCH /api/applications/{id}` (body `{status?,
 notes?}`), `DELETE /api/applications/{id}`.
+
+## M7 Additional job sites
+
+M7 extends the crawler and job pool beyond Boss直聘 to two more sites through the
+same adapter protocol, headed-browser session boundary, and worker/engine — with
+the exact same safety guarantees. The supported sites are:
+
+| Site | Id | Notes |
+| ---- | -- | ----- |
+| Boss直聘 | `boss` | The original M3 adapter |
+| 猎聘 (Liepin) | `liepin` | Same protocol, fixture-tested |
+| 实习僧 (Shixiseng) | `shixiseng` | Same protocol, fixture-tested |
+
+A single source of truth (`backend/app/crawler/sites.py`) maps each site id to its
+display name, real human login page, and navigation host allowlist. The worker
+builds one adapter per registry site (failing loudly on a wiring gap), and the
+browser service only ever navigates to registry hosts over `https`.
+
+### Per-site login in the loop
+
+Login stays human-in-the-loop **per site**: start the login for a chosen site,
+sign in yourself in the VNC window, and JobPilot polls that site's session until a
+logged-in marker is detected. Each `(user, site)` pair keeps its own browser
+profile and opaque `storage_ref`; no cookie/storage value ever crosses the API
+boundary. A crawl task requires a `ready` session for **the same** site.
+
+### Same safety guarantees
+
+The extra sites are **not** special-cased for anti-bot bypass. For every site:
+
+- **No CAPTCHA solving/bypass** and **no anti-bot circumvention** — you complete
+  any challenge manually in the VNC window; automation only reuses the session you
+  authorized.
+- **No headless site crawling** — crawling runs in the separate headed browser
+  service, never in the API process.
+- **No credential handling** — JobPilot never asks for, types, or stores your site
+  passwords; only the structured job fields and source URL are saved (page HTML,
+  raw text, cookies, and credentials are never stored or returned).
+
+### Fixture-only tests
+
+All adapter and contract tests are **fixture-only** and make **no network calls**:
+each adapter parses bundled/inline HTML through a local fake `BrowserContext`, and
+the contract tests assert SiteId/registry alignment, per-site adapter presence,
+the browser host allowlist, unknown-site `400`, and canonical `JobRecord`
+normalization (salary/experience/degree/tags/canonical URL).
+
+### Multi-site selection in the job pool
+
+The job pool has a site selector listing every supported site (mirroring the
+registry). Switching sites shows that site's session status, scopes the job list
+to the chosen site, and creates/labels crawl tasks per site. `GET
+/api/site-sessions?site=<id>` returns just that site's status (an unknown site is
+a fixed `400`), while omitting `site` lists them all.
+
+Endpoints are unchanged: `POST /api/crawl-tasks`, `GET /api/crawl-tasks`,
+`GET /api/site-sessions`, `POST /api/site-sessions/{site}/login`, and the job pool
+`GET /api/jobs` (with a `site` filter).
 
 ## Smoke test
 
