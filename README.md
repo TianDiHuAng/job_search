@@ -21,6 +21,12 @@ tailored resume variant and a short application greeting/cover note, with
 deterministic offline builders and optional LLM generation that safely falls back
 to the deterministic output (see [M5 Tailored materials](#m5-tailored-materials)).
 
+**M6 — Applications and kanban** turns a pooled job into a tracked application on
+a kanban board and adds a semi-automatic "prepare" assist that generates the
+tailored materials and returns the job link for you to submit yourself. It
+**never** submits an application automatically and **never** bypasses
+anti-bot/CAPTCHA controls (see [M6 Applications and kanban](#m6-applications-and-kanban)).
+
 ## Quickstart (Docker Compose)
 
 ```bash
@@ -330,6 +336,78 @@ chosen job (optionally with the **使用 LLM** toggle). The generated greeting i
 shown as plain text with a **copy** button, and the tailored resume shows a
 summary + skills preview; regenerating refreshes the view. All content is
 rendered as text — no `dangerouslySetInnerHTML`, no token in URLs.
+
+## M6 Applications and kanban
+
+M6 turns a matched job into a tracked application you manage on a kanban board and
+adds a **semi-automatic prepare** assist. It is deliberately *semi*-automatic: the
+app prepares your materials and hands you the job link, and **you** open the site
+and submit the application yourself.
+
+### Statuses and workflow
+
+Each application has one status on the board. The main flow is:
+
+`saved → preparing → applied → interviewing → offer`
+
+with `rejected` and `archived` as terminal-ish branches (you can move to either
+from any status). Re-opening an `archived` application straight into `applied` or
+`offer` is blocked — go back through an earlier state first. Every accepted status
+move appends exactly **one contiguous timeline event** (`sequence` 1, 2, 3, …), and
+`applied_at` is stamped **only the first time** the application enters `applied`;
+re-entering `applied` never overwrites the original timestamp. An unknown or
+blocked status is rejected with a fixed **422**.
+
+### Semi-automatic prepare (you submit)
+
+**准备投递 / Prepare** (`POST /api/applications/prepare`) is the "semi-automatic
+apply" assist. For one owned job (optionally with a chosen resume) it:
+
+1. ensures the tailored-resume and greeting **materials** exist, generating only
+   the missing ones through the M5 engine (deterministic by default, optional LLM
+   with the usual safe fallback);
+2. records the application and moves it to **preparing** with one timeline event;
+3. returns `{application, job_url, materials}` — the **job link** plus the prepared
+   materials, so you can open the posting and paste/submit them yourself.
+
+The prepare route is read-only with respect to the recruitment site: it never
+navigates, fills a form, or submits anything. The `job_url` is only returned for an
+explicit, user-clicked **打开岗位 / Open job** link (`target="_blank"`,
+`rel="noopener"`).
+
+### No automatic submission / no anti-bot bypass
+
+JobPilot **does not** submit applications automatically, and **does not** solve,
+bypass, or defeat CAPTCHAs or other anti-bot controls. There is no auto-submit,
+auto-fill, or crawler-driven application endpoint: the API only *records* the
+statuses and notes you report, and the only outbound browser work in the product is
+the human-in-the-loop crawl/login described in [M3](#no-captcha-bypass--no-anti-bot-circumvention).
+Credentials and CAPTCHAs are never handled for you. This is an explicit non-goal.
+
+### User-scoped, idempotent applications
+
+One application per `(user, job)`: re-creating it returns the existing row instead
+of inserting a duplicate. Every read, write, and delete is scoped to the caller, and
+another user's job, resume, or application always returns a fixed **404** (never a
+different status that would leak existence). `ApplicationOut` is an explicit
+allow-list: the application's own fields, a compact job summary (`id`, `title`,
+`company`, `city`, `url`, `site`), an optional match score and the event timeline —
+never raw job fields (`raw`, `jd`, salary data), LLM keys, or credentials. Deleting
+an application returns **204** and removes its timeline events; a repeat delete is
+**404**.
+
+### Kanban board + open link
+
+The `/applications` page renders a kanban board grouped by status. Cards show the
+job title/company and optional match score, let you move status and edit notes, run
+**准备投递** (prepare), and click **打开岗位** to open the original job posting. All
+content is rendered as plain text — no `dangerouslySetInnerHTML`, no token in URLs,
+no site navigation except the explicit user-clicked link.
+
+Endpoints: `POST /api/applications`, `POST /api/applications/prepare`,
+`GET /api/applications` (query `status?`, `limit`, `offset`),
+`GET /api/applications/{id}`, `PATCH /api/applications/{id}` (body `{status?,
+notes?}`), `DELETE /api/applications/{id}`.
 
 ## Smoke test
 
