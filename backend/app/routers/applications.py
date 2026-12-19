@@ -29,6 +29,7 @@ from fastapi import (
 from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel import Session, select
 
+from app.applications import service as applications_service
 from app.applications.repository import (
     ApplicationRepository,
     InvalidStatusTransition,
@@ -44,6 +45,7 @@ from app.models import (
     Resume,
     User,
 )
+from app.routers.materials import MaterialOut
 
 router = APIRouter(prefix="/api", tags=["applications"])
 
@@ -53,6 +55,7 @@ _MAX_LIST_LIMIT = 100
 # Fixed, non-leaking error messages (never echo ids, titles, JD, or keys).
 _ERR_JOB_NOT_FOUND = "Job not found."
 _ERR_RESUME_NOT_FOUND = "Resume not found."
+_ERR_DEFAULT_RESUME_NOT_FOUND = "No default resume available."
 _ERR_APPLICATION_NOT_FOUND = "Application not found."
 _ERR_INVALID_STATUS = "Invalid application status."
 
@@ -74,6 +77,14 @@ class ApplicationUpdate(BaseModel):
 
     status: str | None = None
     notes: str | None = Field(default=None, max_length=2000)
+
+
+class ApplicationPrepare(BaseModel):
+    """Body for the semi-automatic prepare assist."""
+
+    job_id: int
+    resume_id: int | None = None
+    use_llm: bool = False
 
 
 class JobSummary(BaseModel):
@@ -122,6 +133,21 @@ class ApplicationPage(BaseModel):
     offset: int
 
 
+class PrepareMaterials(BaseModel):
+    """The two guaranteed materials returned by the prepare assist."""
+
+    tailored_resume: MaterialOut
+    greeting: MaterialOut
+
+
+class ApplicationPrepareOut(BaseModel):
+    """Prepare payload: the application, the job URL, and the prepared materials."""
+
+    application: ApplicationOut
+    job_url: str
+    materials: PrepareMaterials
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -147,6 +173,26 @@ def _owned_resume(session: Session, user_id: int, resume_id: int) -> Resume:
             status_code=http_status.HTTP_404_NOT_FOUND, detail=_ERR_RESUME_NOT_FOUND
         )
     return resume
+
+
+def _resolve_resume(
+    session: Session, user_id: int, resume_id: int | None
+) -> Resume:
+    """Resolve an explicit resume, else the caller's default resume (404 if none)."""
+    if resume_id is None:
+        resume = session.exec(
+            select(Resume).where(
+                Resume.user_id == user_id,
+                Resume.is_default == True,  # noqa: E712 - SQL boolean comparison
+            )
+        ).first()
+        if resume is None:
+            raise HTTPException(
+                status_code=http_status.HTTP_404_NOT_FOUND,
+                detail=_ERR_DEFAULT_RESUME_NOT_FOUND,
+            )
+        return resume
+    return _owned_resume(session, user_id, resume_id)
 
 
 def _match_score(session: Session, user_id: int, application: Application) -> int | None:
@@ -231,6 +277,37 @@ def create_application(
         current_user.id, job.id, payload.resume_id
     )
     return _application_out(session, current_user.id, application)
+
+
+@router.post("/applications/prepare", response_model=ApplicationPrepareOut)
+def prepare_application(
+    payload: ApplicationPrepare,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> ApplicationPrepareOut:
+    """Prepare materials for an owned job/resume and record a ``preparing`` application.
+
+    Sync ``def`` on purpose: the materials engine drives ``asyncio.run`` for the
+    optional per-user LLM path and must run in a threadpool. This route never
+    contacts a recruitment site; it only returns the job URL for the user to open
+    and submit themself.
+    """
+    job = _owned_job(session, payload.job_id, current_user.id)
+    resume = _resolve_resume(session, current_user.id, payload.resume_id)
+
+    result = applications_service.prepare_application(
+        session, current_user, job, resume, use_llm=payload.use_llm
+    )
+    return ApplicationPrepareOut(
+        application=_application_out(session, current_user.id, result["application"]),
+        job_url=result["job_url"],
+        materials=PrepareMaterials(
+            tailored_resume=MaterialOut.model_validate(
+                result["materials"]["tailored_resume"]
+            ),
+            greeting=MaterialOut.model_validate(result["materials"]["greeting"]),
+        ),
+    )
 
 
 @router.get("/applications", response_model=ApplicationPage)
