@@ -20,6 +20,8 @@ services:
       # deliberately overrides WEB_BASE_URL from .env.
       WEB_BASE_URL: http://web.internal:8080
       BROWSER_SERVICE_URL: http://browser:8765
+      # Shared with worker + browser for authenticated internal login/context RPC.
+      BROWSER_WORKER_TOKEN: ${BROWSER_WORKER_TOKEN:-}
     volumes:
       # SQLite database and any runtime files persist on the host.
       - ./data:/app/data
@@ -54,11 +56,20 @@ services:
       - .env
     environment:
       BROWSER_PROFILE_ROOT: /app/browser-profiles
+      # Shared with api + worker for authenticated internal RPC.
+      BROWSER_WORKER_TOKEN: ${BROWSER_WORKER_TOKEN:-}
+      # Optional VNC password for the manual human-in-the-loop login display.
+      BROWSER_VNC_PASSWORD: ${BROWSER_VNC_PASSWORD:-}
     volumes:
       # The browser service resolves ready sessions from the same database as
       # the API/worker; storage references never cross the worker RPC boundary.
       - ./data:/app/data
       - browser-profiles:/app/browser-profiles
+    ports:
+      # Expose the headed Xvfb display over VNC on the host loopback only, so an
+      # operator can sign in to Boss manually. Never publish this beyond
+      # 127.0.0.1; the app does not ask for or store the site password.
+      - "127.0.0.1:${BROWSER_VNC_PORT:-5900}:5900"
     expose:
       - "8765"
     healthcheck:
@@ -86,6 +97,8 @@ services:
       - .env
     environment:
       BROWSER_SERVICE_URL: http://browser:8765
+      # Shared with api + browser for authenticated internal RPC.
+      BROWSER_WORKER_TOKEN: ${BROWSER_WORKER_TOKEN:-}
     volumes:
       - ./data:/app/data
     depends_on:

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -75,14 +76,32 @@ _ERR_LOGIN_FLOW_NOT_FOUND = "Login flow not found."
 # Provider / repository dependencies (overridable in tests)
 # ---------------------------------------------------------------------------
 
-_provider: BrowserSessionProvider | None = None
+_provider: Any | None = None
 
 
-def get_browser_provider() -> BrowserSessionProvider:
+def _provider_from_env() -> Any:
+    """Build the browser provider selected by the deployment environment.
+
+    In a container the API has no headed display or browser profile, so login
+    must be served by the separate browser service. When ``BROWSER_SERVICE_URL``
+    and ``BROWSER_WORKER_TOKEN`` are configured (compose sets both) we use the
+    authenticated browser-service login provider. Otherwise we fall back to the
+    local provider for direct (non-compose) development.
+    """
+    service_url = (os.getenv("BROWSER_SERVICE_URL") or "").strip()
+    worker_token = (os.getenv("BROWSER_WORKER_TOKEN") or "").strip()
+    if service_url and worker_token:
+        from app.crawler.browser_remote import BrowserServiceLoginProvider
+
+        return BrowserServiceLoginProvider(service_url, worker_token)
+    return BrowserSessionProvider()
+
+
+def get_browser_provider() -> Any:
     """Return the process-wide browser provider, created lazily."""
     global _provider
     if _provider is None:
-        _provider = BrowserSessionProvider()
+        _provider = _provider_from_env()
     return _provider
 
 

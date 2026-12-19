@@ -7,6 +7,10 @@ This repository is built milestone by milestone. **P1 — Foundation + Resume
 Studio** ships: register/login, per-user LLM config, a structured resume editor
 with live preview, two templates, and PDF/DOCX/MD/JSON export.
 
+**M3 — Crawl + job pool** adds saved site sessions with human-in-the-loop login,
+a separate DB-backed crawl worker, a headed browser service, and a per-user job
+pool for Boss直聘 (see [Crawl + job pool (M3)](#crawl--job-pool-m3)).
+
 ## Quickstart (Docker Compose)
 
 ```bash
@@ -14,7 +18,7 @@ with live preview, two templates, and PDF/DOCX/MD/JSON export.
 cp .env.example .env
 #    e.g. python -c "import secrets; print(secrets.token_urlsafe(48))"
 
-# 2. Build and start the web + api services.
+# 2. Build and start web, api, worker, and browser services.
 docker compose up -d --build
 
 # 3. Open the app, then register the first account (it becomes the admin).
@@ -67,12 +71,91 @@ docker compose logs -f api
 
 API 镜像直接从 `backend/requirements.txt` 安装 `pdfplumber` 和 `python-multipart`；`pdfplumber` 不需要额外的 OCR 系统包。
 
+## Crawl + job pool (M3)
+
+M3 turns JobPilot into a job pool: save a site session, start a crawl with
+keywords/cities/page bounds, watch live progress, pause/resume/cancel, and browse
+the de-duplicated jobs saved per user. The first site is Boss直聘 (Boss Zhipin);
+additional sites implement the same adapter protocol.
+
+Compose runs four services: `web`, `api`, `worker`, and a headed `browser`.
+Long-running browser work is **not** done in the API process: a separate
+`worker` claims tasks from the database, and a separate `browser` service owns
+the headed Chromium profiles (see [What runs](#what-runs)).
+
+### Login in the loop (VNC)
+
+The API container has no display or browser profile, so the login flow is served
+by the `browser` service. A human completes the site login manually against the
+headed Chromium; JobPilot never asks for, types, or stores your site password.
+
+1. Configure `.env` (copy from `.env.example`) and set **both** `BROWSER_WORKER_TOKEN`
+   (a long random value shared by `api`/`worker`/`browser`) and `SERVER_SECRET`.
+   Optionally set `BROWSER_VNC_PASSWORD` and `BROWSER_VNC_PORT` (default `5900`).
+2. `docker compose up -d --build` and wait for `docker compose ps` to show
+   `api` and `browser` healthy.
+3. Connect a VNC viewer to `127.0.0.1:5900` (or your `BROWSER_VNC_PORT`). The
+   port is published on the host loopback only, and VNC is password-protected when
+   `BROWSER_VNC_PASSWORD` is set.
+4. In the app, start the Boss login. The API calls the browser service, which
+   opens the Boss sign-in page on the Xvfb display. In the VNC window, sign in
+   (and complete any challenge) **yourself**.
+5. The app polls the login state; once a logged-in marker is detected the session
+   becomes `ready` and its opaque `storage_ref` is stored server-side. You never
+   see or handle cookies/storage.
+
+### Session privacy and isolation
+
+- Each `(user, site)` pair gets its own persistent browser profile under the
+  `browser-profiles` volume; profiles are never shared across users or sites.
+- The opaque `storage_ref` lives only in `SiteSession` on the server. It is
+  returned **only** over the authenticated `api ↔ browser` internal RPC channel,
+  never in `LoginFlowOut`, other API payloads, or SSE events. No cookie or
+  storage value is ever serialized to an end user.
+- Saved jobs keep only structured fields and their source URL; page HTML, raw
+  page text, and credentials are never stored. SSE events carry fixed, safe
+  messages and bounded structured payloads.
+
+### Polite crawling, limits, and lifecycle
+
+- At most **one active crawl task per `(user, site)`**; task creation also
+  requires a `ready` site session.
+- The worker processes pages **sequentially** (no parallel hammering), bounded to
+  `MAX_CARDS_PER_PAGE = 100` job cards per page. The API caps `max_pages` at 100
+  and bounds the keyword/city/filter payload sizes.
+- Progress, checkpoints, and per-page job upserts are committed in a single
+  transaction at each page boundary, so a paused or interrupted task resumes
+  from the last committed page instead of re-crawling everything.
+- **Pause** stops at the next page boundary (never mid-detail); **resume**
+  continues from the checkpoint; **cancel** is terminal. Lease recovery re-queues
+  a task whose worker died. Keep page counts modest and respect the target site's
+  terms; this is a personal job-search tool, not a bulk scraper.
+
+### Supported Boss fields
+
+The Boss adapter extracts and normalizes: title, company, `company_info`, city,
+`salary_text` plus parsed `salary_min`/`salary_max`/`salary_unit`, experience
+text and `exp_level`, degree text and `degree_level`, tags, the job description
+(`jd`), source URL and site id (`external_id`/`source`) for de-duplication.
+Missing fields degrade safely to `null`; a broken selector surfaces a fixed
+adapter error and pauses/fails the task rather than guessing.
+
+### No CAPTCHA bypass / no anti-bot circumvention
+
+JobPilot **does not** solve, bypass, or defeat CAPTCHAs, and does not forge
+fingerprints, user agents, or other anti-bot signals to evade a site's controls.
+Login and any verification steps are completed manually by a human in the loop
+through the VNC window. Automation only reuses the session that the user
+authorized. This is an explicit non-goal.
+
 ### What runs
 
 | Service | Image | Host port | Purpose |
 | -------- | ----- | --------- | ------- |
 | `web`    | `Dockerfile.web` (nginx) | `8080` | Serves the built SPA and reverse-proxies `/api` → `api:8000` |
-| `api`    | `Dockerfile.api` (uvicorn) | `8000` | FastAPI app with headless Chromium for PDF export |
+| `api`    | `Dockerfile.api` (uvicorn) | `8000` | FastAPI app; uses headless Chromium for PDF export and calls the `browser` service for crawler login |
+| `worker` | `Dockerfile.api` (`python -m app.worker`) | — | Claims crawl tasks from the DB and drives the browser service; no host port |
+| `browser` | `browser/Dockerfile` | `5900` (VNC, loopback) | Headed Chromium under Xvfb with per-user/site profiles and authenticated internal RPC on `8765` (internal only) |
 
 Runtime data (the SQLite database and, when `SERVER_SECRET` is unset, the
 auto-generated `.server_secret`) is persisted to `./data` on the host via the
@@ -83,8 +166,10 @@ unprivileged nginx user. On a Linux host, make the bind-mounted data directory
 writable by that uid once (`sudo chown -R 10001:10001 data`) so SQLite can
 create its database.
 
-The `api` container reports healthy once `GET /api/health` returns `ok`; `web`
-starts only after that.
+The `api` container reports healthy once `GET /api/health` returns `ok`. The
+`browser` service reports healthy only after it can actually launch a headed
+Chromium probe under Xvfb; `api` and `worker` wait for it, and `web` starts once
+`api` is healthy.
 
 ### Optional: Postgres
 
@@ -139,9 +224,10 @@ For PDF export locally, install Chromium once: `python -m playwright install chr
 ```
 backend/            FastAPI app, migrations, tests (app/, migrations/, tests/)
 frontend/           React + Vite SPA (src/)
+browser/            Headed Chromium/Xvfb browser service (Dockerfile + start.sh)
 scripts/smoke.sh    End-to-end smoke test
-Dockerfile.api      API image (uvicorn + Playwright Chromium)
+Dockerfile.api      API image (uvicorn + Playwright Chromium; also runs the worker)
 Dockerfile.web      Web image (Vite build → nginx)
-docker-compose.yml  web + api (+ optional postgres profile)
+docker-compose.yml  web + api + worker + browser (+ optional postgres profile)
 .env.example        Environment template (copy to .env)
 ```

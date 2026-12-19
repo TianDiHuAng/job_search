@@ -10,6 +10,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 
 from .browser import BrowserProviderError
+from .types import LoginFlow, LoginState
 
 
 @dataclass
@@ -105,6 +106,83 @@ class BrowserServiceSessionProvider:
     async def close(self) -> None:
         if self._owns_client:
             await self._client.aclose()
+
+
+def _login_state(value: object) -> LoginState:
+    try:
+        return LoginState(value)
+    except (TypeError, ValueError):
+        # An unknown state is never "ready"; fail safe.
+        return LoginState.ERROR
+
+
+class BrowserServiceLoginProvider(BrowserServiceSessionProvider):
+    """Browser-service-backed human-in-the-loop login provider for the API.
+
+    Implements the exact interface the crawler router calls
+    (``begin_login`` / ``get_login_flow`` / ``storage_ref_for_flow``) by
+    delegating to the browser service's authenticated internal login RPCs. The
+    API container has no headed display or browser profile, so the login flow is
+    served by the browser service instead of a local ``BrowserSessionProvider``.
+
+    The opaque ``storage_ref`` crosses only the authenticated server-to-server
+    channel: the returned :class:`LoginFlow` never carries it, and it is surfaced
+    solely via the dedicated :meth:`storage_ref_for_flow` accessor that the
+    router calls when persisting a ready session.
+    """
+
+    def __init__(
+        self,
+        base_url: str | None = None,
+        worker_token: str | None = None,
+        *,
+        client: httpx.AsyncClient | None = None,
+    ) -> None:
+        super().__init__(base_url, worker_token, client=client)
+        self._storage_refs: dict[tuple[str, str], str] = {}
+
+    @staticmethod
+    def _user_id(user_id: Any) -> int:
+        try:
+            return int(user_id)
+        except (TypeError, ValueError):
+            raise BrowserProviderError() from None
+
+    async def begin_login(self, user_id: str, site: str) -> LoginFlow:
+        data = await self._request(
+            "POST",
+            "/internal/login/begin",
+            json={"user_id": self._user_id(user_id), "site": site},
+        )
+        flow_id = data.get("flow_id")
+        if not isinstance(flow_id, str) or not flow_id:
+            raise BrowserProviderError()
+        return LoginFlow(flow_id=flow_id, state=_login_state(data.get("state")), site=site)
+
+    async def get_login_flow(self, user_id: str, flow_id: str) -> LoginFlow:
+        data = await self._request(
+            "POST",
+            "/internal/login/poll",
+            json={"user_id": self._user_id(user_id), "flow_id": flow_id},
+        )
+        state = _login_state(data.get("state"))
+        raw_site = data.get("site")
+        site = raw_site if isinstance(raw_site, str) else None
+        key = (str(user_id), flow_id)
+        if state is LoginState.READY:
+            storage_ref = data.get("storage_ref")
+            if isinstance(storage_ref, str) and storage_ref:
+                self._storage_refs[key] = storage_ref
+        else:
+            # Never keep a stale reference for a flow that is no longer ready.
+            self._storage_refs.pop(key, None)
+        return LoginFlow(flow_id=flow_id, state=state, site=site)
+
+    def storage_ref_for_flow(self, user_id: str, flow_id: str) -> str:
+        storage_ref = self._storage_refs.get((str(user_id), flow_id))
+        if not storage_ref:
+            raise BrowserProviderError()
+        return storage_ref
 
 
 def _safe_url(value: str) -> str:

@@ -11,7 +11,7 @@ WORKDIR /app
 COPY backend/requirements.txt /app/requirements.txt
 RUN pip install --upgrade pip && pip install -r /app/requirements.txt \
     && apt-get update \
-    && apt-get install -y --no-install-recommends xvfb libatomic1 ca-certificates \
+    && apt-get install -y --no-install-recommends xvfb x11vnc libatomic1 ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && python -m playwright install --with-deps chromium
 
