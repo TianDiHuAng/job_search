@@ -289,3 +289,61 @@ class Material(Base, table=True):
     model: str | None = Field(default=None)
     created_at: datetime = Field(default_factory=_utcnow)
     updated_at: datetime = Field(default_factory=_utcnow)
+
+
+class Application(Base, table=True):
+    """A user-tracked job application with a linear status workflow.
+
+    One row per ``(user, job)``: recreating an application updates the existing
+    row instead of accumulating duplicates. ``status`` is constrained to the
+    board statuses; ``applied_at`` is stamped the first time the application
+    enters ``applied`` (see :mod:`app.applications.status`). ``notes`` is bounded
+    free text and never rendered as HTML. There are no JSON columns here.
+    """
+
+    __tablename__ = "applications"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('saved', 'preparing', 'applied', 'interviewing', "
+            "'offer', 'rejected', 'archived')",
+            name="ck_application_status",
+        ),
+        UniqueConstraint("user_id", "job_id", name="uq_application_user_job"),
+        Index("ix_applications_user_status", "user_id", "status"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="users.id", index=True)
+    job_id: int = Field(foreign_key="jobs.id", index=True)
+    resume_id: int | None = Field(default=None, foreign_key="resumes.id", index=True)
+    status: str = Field(default="saved")
+    notes: str = Field(default="", max_length=2000)
+    applied_at: datetime | None = Field(default=None)
+    created_at: datetime = Field(default_factory=_utcnow)
+    updated_at: datetime = Field(default_factory=_utcnow)
+
+
+class ApplicationEvent(Base, table=True):
+    """An ordered, per-application status/timeline event.
+
+    ``sequence`` is 1-based and contiguous within one application, enforced by
+    :class:`UniqueConstraint` on ``(application_id, sequence)``. Like
+    :class:`Application`, this table has no JSON columns; ``note`` is bounded
+    free text.
+    """
+
+    __tablename__ = "application_events"
+    __table_args__ = (
+        UniqueConstraint(
+            "application_id",
+            "sequence",
+            name="uq_application_event_application_sequence",
+        ),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    application_id: int = Field(foreign_key="applications.id", index=True)
+    kind: str = Field(index=True)
+    note: str = Field(default="", max_length=2000)
+    sequence: int
+    created_at: datetime = Field(default_factory=_utcnow)

@@ -52,6 +52,8 @@ def test_upgrade_head_creates_all_tables_and_matches_models(tmp_path):
         "resumes",
         "resume_versions",
         "materials",
+        "applications",
+        "application_events",
     }.issubset(tables)
 
     # ``alembic check`` diffs the models against the migrated schema; a clean
