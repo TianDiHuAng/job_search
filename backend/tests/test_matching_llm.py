@@ -27,6 +27,7 @@ from app.matching.llm import (
     MAX_JD_CHARS,
     MAX_RESUME_SUMMARY_CHARS,
     LLMConfig,
+    LLMReviewConfigError,
     LLMReviewResponseError,
     LLMScore,
     llm_review,
@@ -479,6 +480,59 @@ def test_unusable_config_skips_llm(
     report = build_report(1, job, resume, None, use_llm=True, llm_config=config)
 
     assert report["engine"] == "rules"
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "http://[::1",  # httpx.InvalidURL: invalid port, NOT an HTTPError
+        "http://",  # missing host
+        "not a url",  # no scheme
+        "://bad",  # no scheme
+    ],
+)
+def test_malformed_base_url_falls_back_to_rules(
+    monkeypatch: pytest.MonkeyPatch, base_url: str
+) -> None:
+    """A malformed per-user base_url must degrade to rules, never raise a 500."""
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:  # pragma: no cover
+        calls.append(request)
+        raise AssertionError("no network must happen for a malformed base_url")
+
+    _patch_transport(monkeypatch, handler)
+    job, resume = _job(), _resume()
+    config = LLMConfig(base_url=base_url, api_key="api-secret", model="m")
+
+    report = build_report(1, job, resume, None, use_llm=True, llm_config=config)
+
+    _assert_rules_fallback(report, job, resume)
+    assert calls == []
+    assert all("api-secret" not in reason for reason in report["reasons"])
+
+
+def test_llm_review_rejects_malformed_base_url_without_network(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:  # pragma: no cover
+        calls.append(request)
+        raise AssertionError("no network must happen for a malformed base_url")
+
+    _patch_transport(monkeypatch, handler)
+
+    with pytest.raises(LLMReviewConfigError) as exc_info:
+        asyncio.run(
+            llm_review(
+                {"resume": {}, "job": {"jd": "x"}},
+                LLMConfig(base_url="http://[::1", api_key="api-secret", model="m"),
+            )
+        )
+
+    assert "api-secret" not in str(exc_info.value)
     assert calls == []
 
 

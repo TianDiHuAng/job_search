@@ -235,7 +235,25 @@ def _coerce_config(llm_config: Any) -> LLMConfig:
     )
     if not config.base_url or not config.model:
         raise LLMReviewConfigError()
+    _validate_base_url(config.base_url)
     return config
+
+
+def _validate_base_url(base_url: str) -> None:
+    """Raise a fixed config error for an unusable base URL.
+
+    ``httpx`` raises :class:`httpx.InvalidURL` (which is *not* an
+    :class:`httpx.HTTPError`) while parsing some malformed inputs, so a bad
+    per-user ``base_url`` must be caught here and surfaced as a safe
+    :class:`LLMReviewConfigError`; otherwise it would escape the engine's
+    ``except LLMReviewError`` and become a 500.
+    """
+    try:
+        parsed = httpx.URL(base_url)
+    except (httpx.InvalidURL, ValueError):
+        raise LLMReviewConfigError() from None
+    if parsed.scheme not in ("http", "https") or not parsed.host:
+        raise LLMReviewConfigError()
 
 
 # --- Response parsing -------------------------------------------------------
@@ -284,6 +302,10 @@ async def llm_review(
             response = await client.post(url, headers=headers, json=request_body)
     except httpx.TimeoutException:
         raise LLMReviewTimeoutError() from None
+    except httpx.InvalidURL:
+        # InvalidURL is not an HTTPError; a malformed URL must stay a safe
+        # config error so the engine falls back to rules instead of raising.
+        raise LLMReviewConfigError() from None
     except httpx.HTTPError:
         raise LLMReviewUpstreamError() from None
 

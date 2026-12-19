@@ -94,3 +94,29 @@ Two Important findings from review:
 
 Fix verification: focused `tests/test_matching_llm.py` **26 passed**; full
 backend **268 passed** in 51.16s. Commit: `fix(matching): honor LLM input bounds and fail on live event loop`.
+
+## Review fix round 2
+
+**Finding:** `httpx.InvalidURL` is not a subclass of `httpx.HTTPError`, so after
+round 1 removed the broad `except Exception`, a malformed per-user `base_url`
+could escape `llm_review`, bypass the engine's `except LLMReviewError`, and 500
+the route — violating "any LLM failure -> silent rules fallback".
+
+**Fix:**
+- `llm._validate_base_url` parses the URL with `httpx.URL` and raises the fixed
+  `LLMReviewConfigError` (an `LLMReviewError`) on `httpx.InvalidURL`/`ValueError`
+  or a missing/non-http(s) scheme/host. `_coerce_config` calls it before any
+  request is built.
+- `llm_review` additionally maps a late `httpx.InvalidURL` from `client.post` to
+  `LLMReviewConfigError`, so a URL failure can never be an `HTTPError`-only path.
+- The engine's `except LLMReviewError` therefore returns the pure rules report
+  with a bounded warning, `engine="rules"`, no exception, no network.
+
+**Tests added:** parametrized malformed `base_url` cases (`http://[::1`,
+`http://`, `not a url`, `://bad`) each yield `engine="rules"`, rules
+score/verdict/dimensions/skills, a bound warning, zero network calls, and no key
+in the reason; plus a direct `llm_review` case asserting `LLMReviewConfigError`
+with no network call.
+
+Fix verification: focused **31 passed**; full backend **273 passed** in 51.53s.
+Commit: `fix(matching): map malformed LLM base_url to safe rules fallback`.
