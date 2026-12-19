@@ -43,12 +43,13 @@ def _require_browser_worker_token() -> None:
 
 
 def adapter_classes() -> dict[str, type]:
-    """Return the site-id -> adapter-class map for adapters that exist today.
+    """Return the site-id -> adapter-class map for every registry site.
 
     ``sites.SITE_REGISTRY`` stays free of adapter imports (avoiding a cycle);
-    the worker owns this mapping instead. Boss is available now; the Liepin and
-    Shixiseng adapters are added by M7 Tasks 2/3, at which point their modules
-    are imported lazily here without any change to the registry.
+    the worker owns this mapping instead. Every supported site must resolve to a
+    concrete adapter class: a missing/broken adapter module or a missing class
+    fails loudly here instead of being silently skipped, so a wiring gap can
+    never surface later as a confusing runtime dispatch error.
     """
     from app.crawler.sites import SITE_REGISTRY
     from app.crawler.types import SiteId
@@ -58,24 +59,26 @@ def adapter_classes() -> dict[str, type]:
         SiteId.LEIPIN.value: ("app.crawler.adapters.leipin", "LeipinAdapter"),
         SiteId.SHIXISENG.value: ("app.crawler.adapters.shixiseng", "ShixisengAdapter"),
     }
-    available: dict[str, type] = {}
+    factories: dict[str, type] = {}
     for site_id in SITE_REGISTRY:
         spec = module_specs.get(site_id)
         if spec is None:
-            continue
+            raise RuntimeError(
+                "No crawler adapter module is registered for supported site: "
+                + site_id
+            )
         module_name, class_name = spec
-        try:
-            module = import_module(module_name)
-        except ModuleNotFoundError as exc:
-            # Only skip a module that has not landed yet; propagate any real
-            # import error raised from inside an existing adapter module.
-            if exc.name != module_name:
-                raise
-            continue
+        # Import without swallowing ModuleNotFoundError: an expected adapter
+        # module that cannot be imported must fail loudly, not be skipped.
+        module = import_module(module_name)
         factory = getattr(module, class_name, None)
-        if factory is not None:
-            available[site_id] = factory
-    return available
+        if factory is None:
+            raise RuntimeError(
+                f"Crawler adapter class {class_name} is missing for supported "
+                f"site: {site_id}"
+            )
+        factories[site_id] = factory
+    return factories
 
 
 def build_adapter_map(factories: dict[str, type]) -> dict[str, Any]:
@@ -97,15 +100,8 @@ def build_adapter_map(factories: dict[str, type]) -> dict[str, Any]:
 
 
 def build_adapters() -> dict[str, Any]:
-    """Build adapters for every registry site whose adapter module has landed."""
-    from app.crawler.sites import SITE_REGISTRY
-
-    factories = adapter_classes()
-    return {
-        site_id: factories[site_id]()
-        for site_id in SITE_REGISTRY
-        if site_id in factories
-    }
+    """Build one adapter per registry site, failing loudly on any coverage gap."""
+    return build_adapter_map(adapter_classes())
 
 
 def build_engine():

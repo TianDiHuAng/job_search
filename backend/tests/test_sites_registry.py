@@ -211,3 +211,59 @@ def test_require_site_accepts_new_sites_and_rejects_unknown():
     with pytest.raises(HTTPException) as excinfo:
         crawler_module._require_site("unknown")
     assert excinfo.value.status_code == 400
+
+
+# ---------------------------------------------------------------------------
+# Strict worker wiring: full coverage, no silent skip
+# ---------------------------------------------------------------------------
+
+
+def test_worker_production_adapter_map_keys_match_registry():
+    adapters = worker.build_adapters()
+
+    # Every supported registry site has a live adapter, keyed by its site id.
+    assert set(adapters) == set(SITE_REGISTRY)
+    assert all(adapters[site].site_id == site for site in SITE_REGISTRY)
+
+
+def test_worker_build_adapters_raises_when_an_adapter_class_is_missing(monkeypatch):
+    class FakeAdapter:
+        def __init__(self, site_id: str):
+            self.site_id = site_id
+
+    partial = {
+        site_id: (lambda sid=site_id: FakeAdapter(sid)) for site_id in SITE_REGISTRY
+    }
+    missing = next(iter(partial))
+    partial.pop(missing)
+    monkeypatch.setattr(worker, "adapter_classes", lambda: partial)
+
+    with pytest.raises(RuntimeError, match=missing):
+        worker.build_adapters()
+
+
+def test_worker_adapter_classes_fails_loudly_on_missing_module(monkeypatch):
+    real_import = worker.import_module
+    missing_module = "app.crawler.adapters.shixiseng"
+
+    def fake_import(name: str):
+        if name == missing_module:
+            raise ModuleNotFoundError(f"No module named '{name}'", name=name)
+        return real_import(name)
+
+    monkeypatch.setattr(worker, "import_module", fake_import)
+
+    with pytest.raises(ModuleNotFoundError):
+        worker.adapter_classes()
+
+
+# ---------------------------------------------------------------------------
+# Browser login URL mapping derived from the registry
+# ---------------------------------------------------------------------------
+
+
+def test_browser_login_urls_cover_every_registry_site():
+    from app.crawler import browser
+
+    for site_id, meta in SITE_REGISTRY.items():
+        assert browser._LOGIN_URLS.get(site_id) == meta.login_url

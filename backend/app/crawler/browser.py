@@ -12,11 +12,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from .sites import SITE_REGISTRY
 from .types import LoginFlow, LoginState
 
 _PROFILE_PART = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _STORAGE_REF_FILE = ".storage_ref"
-_LOGIN_URLS = {"boss": "https://www.zhipin.com/web/user/?ka=header-login"}
+# Derive the per-site login URL from the single source of truth so adding a
+# registry site automatically makes ``begin_login`` navigate to its login page.
+_LOGIN_URLS = {site_id: meta.login_url for site_id, meta in SITE_REGISTRY.items()}
 
 
 class BrowserProviderError(Exception):

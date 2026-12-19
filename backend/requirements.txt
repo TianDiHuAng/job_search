@@ -11,6 +11,7 @@ cryptography
 httpx
 python-docx
 pdfplumber
+lxml
 # PDF export uses the API's local browser; site sessions use the headed browser service.
 playwright
 pytest
