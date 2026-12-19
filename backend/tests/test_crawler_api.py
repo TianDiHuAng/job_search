@@ -512,3 +512,39 @@ def test_sse_auth_rejects_bad_token_and_unknown_user(api):
         headers={"Authorization": f"Bearer {create_access_token('999999')}"},
     )
     assert unknown.status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# I1: paused task owns the (user, site) slot; resume conflicts are 409 not 500
+# ---------------------------------------------------------------------------
+
+
+def test_paused_task_blocks_creating_second_active_task(api, auth, engine):
+    user_id = _user_id(api, auth)
+    _seed_session(engine, user_id)
+    task_id = _create_task(api, auth).json()["id"]
+
+    paused = api.post(f"/api/crawl-tasks/{task_id}/pause", headers=auth)
+    assert paused.status_code == 200
+    assert paused.json()["status"] == "paused"
+
+    blocked = _create_task(api, auth)
+    assert blocked.status_code == 409
+    assert "active crawl task" in blocked.json()["detail"].lower()
+
+
+def test_resume_after_conflict_returns_409_not_500(api, auth, engine):
+    user_id = _user_id(api, auth)
+    _seed_session(engine, user_id)
+    with Session(engine) as session:
+        paused = CrawlTask(user_id=user_id, site="boss", status="paused", params={})
+        running = CrawlTask(user_id=user_id, site="boss", status="running", params={})
+        session.add(paused)
+        session.add(running)
+        session.commit()
+        session.refresh(paused)
+        paused_id = paused.id
+
+    resumed = api.post(f"/api/crawl-tasks/{paused_id}/resume", headers=auth)
+    assert resumed.status_code == 409
+    assert "active crawl task" in resumed.json()["detail"].lower()

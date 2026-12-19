@@ -7,7 +7,7 @@ from typing import Any
 
 from app.crawler.adapters.base import AdapterError, SiteAdapter
 from app.crawler.adapters.boss import MAX_CARDS_PER_PAGE
-from app.crawler.repository import CrawlRepository
+from app.crawler.repository import CrawlRepository, LeaseLostError
 from app.crawler.types import Checkpoint, CrawlParams, LoginState
 
 _ERROR_MESSAGES = {
@@ -17,7 +17,18 @@ _ERROR_MESSAGES = {
     "RESULT_LIMIT": "The site page contains too many job cards.",
     "SESSION_UNAVAILABLE": "The site session is unavailable.",
     "ADAPTER_ERROR": "The site adapter failed safely.",
+    "LEASE_LOST": "The crawl page could not be committed because the worker lease was lost.",
 }
+
+
+class _HeartbeatState:
+    """Mutable lease-heartbeat state shared with the per-page background task."""
+
+    __slots__ = ("lost", "stop_event")
+
+    def __init__(self) -> None:
+        self.lost = False
+        self.stop_event = asyncio.Event()
 
 
 class CrawlEngine:
@@ -28,11 +39,18 @@ class CrawlEngine:
         adapters: dict[str, SiteAdapter],
         *,
         poll_interval: float = 1.0,
+        heartbeat_interval: float | None = None,
+        max_page_attempts: int = 3,
     ) -> None:
         self.repository = repository
         self.browser_provider = browser_provider
         self.adapters = adapters
         self.poll_interval = max(0.05, poll_interval)
+        if heartbeat_interval is None:
+            lease_seconds = getattr(repository, "lease_seconds", 60) or 60
+            heartbeat_interval = max(5.0, float(lease_seconds) / 3.0)
+        self.heartbeat_interval = max(0.01, float(heartbeat_interval))
+        self.max_page_attempts = max(1, int(max_page_attempts))
 
     def claim_next_task(self, worker_id: str):
         return self.repository.claim_next_task(worker_id)
@@ -91,6 +109,7 @@ class CrawlEngine:
 
         params = _params(task.params)
         checkpoint = _checkpoint(task.checkpoint)
+        page_number = checkpoint.page
         try:
             while True:
                 boundary = self.repository.stop_at_boundary(task_id, worker_id)
@@ -99,26 +118,47 @@ class CrawlEngine:
                 if not self.repository.renew_lease(task_id, worker_id):
                     return
                 page_number = checkpoint.page
-                search_page = await adapter.search(context, params, checkpoint)
-                cards = list(search_page.jobs)
-                if len(cards) > MAX_CARDS_PER_PAGE:
-                    self.repository.finish_task(
-                        task_id, worker_id, "failed", error_code="RESULT_LIMIT",
-                        error_message=_ERROR_MESSAGES["RESULT_LIMIT"],
-                    )
-                    return
-                records = []
-                for card in cards:
-                    detail = await adapter.fetch_detail(context, card)
-                    records.append(adapter.normalize(card, detail))
-                next_checkpoint = search_page.checkpoint or Checkpoint(page=page_number + 1)
-                self.repository.commit_page(
-                    task_id,
-                    worker_id,
-                    records,
-                    _checkpoint_dict(next_checkpoint),
-                    page_number=page_number,
+                # Keep the lease alive for the whole page (search + detail +
+                # commit). Without this a slow page outlives the initial lease
+                # and commit fails, causing an endless re-crawl loop.
+                heartbeat_state = _HeartbeatState()
+                heartbeat = asyncio.create_task(
+                    self._lease_heartbeat(task_id, worker_id, heartbeat_state)
                 )
+                try:
+                    search_page = await adapter.search(context, params, checkpoint)
+                    cards = list(search_page.jobs)
+                    if len(cards) > MAX_CARDS_PER_PAGE:
+                        self.repository.finish_task(
+                            task_id, worker_id, "failed", error_code="RESULT_LIMIT",
+                            error_message=_ERROR_MESSAGES["RESULT_LIMIT"],
+                        )
+                        return
+                    records = []
+                    for card in cards:
+                        if heartbeat_state.lost:
+                            raise LeaseLostError("Crawler lease was lost.")
+                        detail = await adapter.fetch_detail(context, card)
+                        records.append(adapter.normalize(card, detail))
+                    if heartbeat_state.lost:
+                        raise LeaseLostError("Crawler lease was lost.")
+                    next_checkpoint = search_page.checkpoint or Checkpoint(page=page_number + 1)
+                    self.repository.commit_page(
+                        task_id,
+                        worker_id,
+                        records,
+                        _checkpoint_dict(next_checkpoint),
+                        page_number=page_number,
+                    )
+                finally:
+                    # The heartbeat must never outlive the page it protects.
+                    heartbeat_state.stop_event.set()
+                    if not heartbeat.done():
+                        heartbeat.cancel()
+                    try:
+                        await heartbeat
+                    except (asyncio.CancelledError, Exception):
+                        pass
                 boundary = self.repository.stop_at_boundary(task_id, worker_id)
                 if boundary is not None:
                     return
@@ -126,6 +166,10 @@ class CrawlEngine:
                     self.repository.finish_task(task_id, worker_id, "completed")
                     return
                 checkpoint = next_checkpoint
+        except LeaseLostError:
+            # A page that keeps losing its lease must not spin forever: after a
+            # small number of attempts it is failed with a fixed, safe error.
+            self._handle_page_failure(task_id, worker_id, page_number)
         except AdapterError as exc:
             code = exc.code if exc.code in _ERROR_MESSAGES else "ADAPTER_ERROR"
             self.repository.finish_task(
@@ -145,6 +189,47 @@ class CrawlEngine:
             )
         finally:
             await self._close_context(context)
+
+    async def _lease_heartbeat(
+        self, task_id: int, worker_id: str, state: _HeartbeatState
+    ) -> None:
+        """Renew the task lease every ``heartbeat_interval`` seconds while a page runs."""
+        while True:
+            try:
+                await asyncio.wait_for(state.stop_event.wait(), timeout=self.heartbeat_interval)
+                return
+            except asyncio.TimeoutError:
+                pass
+            if state.stop_event.is_set():
+                return
+            try:
+                renewed = self.repository.renew_lease(task_id, worker_id)
+            except Exception:
+                renewed = False
+            if renewed:
+                continue
+            # Renewal failed. Distinguish a graceful stop (pause/cancel) from a
+            # true lease loss: a user pause must still stop at the page boundary,
+            # not abort the page as if the lease had been stolen.
+            task = self.repository.get_task(task_id)
+            if task is not None and task.status in {"paused", "cancelled"}:
+                return
+            state.lost = True
+            return
+
+    def _handle_page_failure(self, task_id: int, worker_id: str, page_number: int) -> str:
+        """Record a lease-loss page failure; terminal-fail after the retry cap."""
+        try:
+            return self.repository.record_page_failure(
+                task_id,
+                worker_id,
+                page_number,
+                max_attempts=self.max_page_attempts,
+                error_code="LEASE_LOST",
+                error_message=_ERROR_MESSAGES["LEASE_LOST"],
+            )
+        except Exception:
+            return "ignored"
 
     async def _close_context(self, context: Any) -> None:
         close_context = getattr(self.browser_provider, "close_context", None)

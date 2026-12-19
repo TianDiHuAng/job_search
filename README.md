@@ -16,7 +16,11 @@ pool for Boss直聘 (see [Crawl + job pool (M3)](#crawl--job-pool-m3)).
 ```bash
 # 1. Create your environment file and set a real SERVER_SECRET.
 cp .env.example .env
-#    e.g. python -c "import secrets; print(secrets.token_urlsafe(48))"
+#    Generate secrets, e.g.:
+#    python -c "import secrets; print(secrets.token_urlsafe(48))"
+#    REQUIRED for the crawler: also set BROWSER_WORKER_TOKEN to another random
+#    value. It is shared by api/worker/browser; the worker and login fail fast
+#    when BROWSER_SERVICE_URL is set but this token is empty.
 
 # 2. Build and start web, api, worker, and browser services.
 docker compose up -d --build

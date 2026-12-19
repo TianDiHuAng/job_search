@@ -678,3 +678,243 @@ def test_worker_entrypoint_delegates_to_injected_engine():
     asyncio.run(run_worker(stub))
 
     assert stub.called
+
+
+# ---------------------------------------------------------------------------
+# C1: lease heartbeat + bounded page-failure safeguard
+# ---------------------------------------------------------------------------
+
+
+class SlowDetailAdapter:
+    """A page whose per-card detail work is slower than a tiny lease."""
+
+    site_id = "fake"
+    display_name = "Slow"
+
+    def __init__(self, cards, delay: float):
+        self.cards = cards
+        self.delay = delay
+
+    async def check_login(self, ctx):
+        return LoginState.READY
+
+    async def search(self, ctx, params, checkpoint):
+        return SearchPage(jobs=self.cards, checkpoint=Checkpoint(page=2), has_more=False)
+
+    async def fetch_detail(self, ctx, card):
+        import asyncio
+
+        await asyncio.sleep(self.delay)
+        return JobDetail(url=card.url, jd="Role details")
+
+    def normalize(self, card, detail):
+        return JobRecord(
+            external_id=card.external_id,
+            url=card.url,
+            title=card.title,
+            company=card.company,
+            dedupe_hash=card.external_id,
+        )
+
+
+def test_lease_heartbeat_keeps_lease_alive_through_slow_detail_work(engine):
+    """A page that outlives the initial lease still commits thanks to the heartbeat."""
+    import asyncio
+
+    task_id, user_id = _seed(engine, pages=1)
+    cards = [
+        JobCard(
+            external_id=f"slow-{i}",
+            url=f"https://example.test/slow/{i}",
+            title=f"Role {i}",
+            company="Example",
+        )
+        for i in range(10)
+    ]
+    # lease=1s; total detail work ~1.2s. The heartbeat renews every 50ms.
+    crawler = CrawlEngine(
+        CrawlRepository(engine, lease_seconds=1),
+        FakeBrowser(),
+        {"fake": SlowDetailAdapter(cards, delay=0.12)},
+        heartbeat_interval=0.05,
+    )
+    assert crawler.claim_next_task("worker-a").id == task_id
+
+    asyncio.run(crawler.run_once(task_id, "worker-a"))
+
+    task = _task(engine, task_id)
+    with Session(engine) as session:
+        jobs = session.exec(select(Job).where(Job.user_id == user_id)).all()
+    assert task.status == "completed"
+    assert len(jobs) == 10
+
+
+def test_slow_page_without_heartbeat_cannot_commit(engine):
+    """Control: with no renewal, detail work outlives the lease and commit fails."""
+    import asyncio
+
+    task_id, user_id = _seed(engine, pages=1)
+    cards = [
+        JobCard(
+            external_id=f"slow-{i}",
+            url=f"https://example.test/slow/{i}",
+            title=f"Role {i}",
+            company="Example",
+        )
+        for i in range(10)
+    ]
+    crawler = CrawlEngine(
+        CrawlRepository(engine, lease_seconds=1),
+        FakeBrowser(),
+        {"fake": SlowDetailAdapter(cards, delay=0.12)},
+        heartbeat_interval=100.0,
+    )
+    crawler.claim_next_task("worker-a")
+
+    asyncio.run(crawler.run_once(task_id, "worker-a"))
+
+    task = _task(engine, task_id)
+    with Session(engine) as session:
+        jobs = session.exec(select(Job).where(Job.user_id == user_id)).all()
+    assert task.status != "completed"
+    assert jobs == []
+    # The bounded retry kept the task alive for a later attempt rather than spinning.
+    assert task.progress.get("page_attempts", {}).get("1") == 1
+
+
+def test_page_commit_failure_repeatedly_past_cap_ends_failed_and_not_reclaimed(engine, monkeypatch):
+    """A page that never commits must reach a terminal failed state, not spin forever."""
+    import asyncio
+
+    from app.crawler.repository import LeaseLostError
+
+    task_id, _ = _seed(engine, pages=1)
+    adapter = FakeAdapter(pages=1)
+    crawler = _engine(engine, adapter)
+
+    def always_lose_lease(*args, **kwargs):
+        raise LeaseLostError("Crawler lease was lost.")
+
+    monkeypatch.setattr(crawler.repository, "commit_page", always_lose_lease)
+
+    for _ in range(6):
+        claimed = crawler.repository.claim_next_task("worker-a")
+        if claimed is None:
+            break
+        asyncio.run(crawler.run_once(claimed.id, "worker-a"))
+
+    task = _task(engine, task_id)
+    assert task.status == "failed"
+    assert task.error_code == "LEASE_LOST"
+    assert task.error_message == "The crawl page could not be committed because the worker lease was lost."
+    # A terminal task is never re-claimed.
+    assert crawler.repository.claim_next_task("worker-b") is None
+
+
+# ---------------------------------------------------------------------------
+# C1: heartbeat distinguishes a graceful pause from a true lease loss
+# ---------------------------------------------------------------------------
+
+
+def test_heartbeat_stops_without_losing_lease_when_task_paused(engine):
+    import asyncio
+
+    from app.crawler.engine import _HeartbeatState
+
+    task_id, _ = _seed(engine, pages=1)
+    repository = CrawlRepository(engine, lease_seconds=30)
+    repository.claim_next_task("worker-a")
+    crawler = CrawlEngine(repository, FakeBrowser(), {})
+    crawler.heartbeat_interval = 0.02
+    assert crawler.pause_task(task_id)
+
+    state = _HeartbeatState()
+    asyncio.run(
+        asyncio.wait_for(
+            crawler._lease_heartbeat(task_id, "worker-a", state), timeout=2
+        )
+    )
+    # A user pause is not a lease loss; the page should stop at its boundary.
+    assert state.lost is False
+
+
+def test_heartbeat_marks_lost_when_lease_expired(engine):
+    import asyncio
+
+    from app.crawler.engine import _HeartbeatState
+
+    task_id, _ = _seed(engine, pages=1)
+    repository = CrawlRepository(engine, lease_seconds=30)
+    repository.claim_next_task("worker-a")
+    crawler = CrawlEngine(repository, FakeBrowser(), {})
+    crawler.heartbeat_interval = 0.02
+    with Session(engine) as session:
+        task = session.get(CrawlTask, task_id)
+        task.lease_until = task.updated_at - timedelta(seconds=1)
+        session.commit()
+
+    state = _HeartbeatState()
+    asyncio.run(
+        asyncio.wait_for(
+            crawler._lease_heartbeat(task_id, "worker-a", state), timeout=2
+        )
+    )
+    assert state.lost is True
+
+
+# ---------------------------------------------------------------------------
+# I3: same-page duplicate identity must not fail the whole page transaction
+# ---------------------------------------------------------------------------
+
+
+def _autoflush_off_repository(tmp_path, name: str):
+    from app import models  # noqa: F401
+    from app.db import Base
+
+    db_engine = create_engine(
+        f"sqlite:///{tmp_path / name}", connect_args={"check_same_thread": False, "timeout": 10}
+    )
+    Base.metadata.create_all(db_engine)
+    factory = sessionmaker(bind=db_engine, class_=Session, autoflush=False, expire_on_commit=False)
+    return db_engine, factory
+
+
+def test_commit_page_dedupes_same_external_id_within_one_batch(tmp_path):
+    db_engine, factory = _autoflush_off_repository(tmp_path, "dedupe-eid.db")
+    task_id, user_id = _seed(db_engine, pages=1)
+    repository = CrawlRepository(factory)
+    repository.claim_next_task("worker-a")
+
+    records = [
+        JobRecord(external_id="dup-1", url="https://example.test/a", title="First", company="Example"),
+        JobRecord(external_id="dup-1", url="https://example.test/b", title="Second", company="Example"),
+    ]
+    saved = repository.commit_page(task_id, "worker-a", records, {"page": 2}, page_number=1)
+
+    with factory() as session:
+        jobs = session.exec(select(Job).where(Job.user_id == user_id)).all()
+    assert saved == 1
+    assert len(jobs) == 1
+    assert jobs[0].title == "Second"
+    db_engine.dispose()
+
+
+def test_commit_page_dedupes_same_content_without_external_id(tmp_path):
+    db_engine, factory = _autoflush_off_repository(tmp_path, "dedupe-hash.db")
+    task_id, user_id = _seed(db_engine, pages=1)
+    repository = CrawlRepository(factory)
+    repository.claim_next_task("worker-a")
+
+    records = [
+        JobRecord(external_id=None, url="https://example.test/a", title="Same", company="Co", city="HK"),
+        JobRecord(external_id=None, url="https://example.test/b", title="Same", company="Co", city="HK"),
+    ]
+    saved = repository.commit_page(task_id, "worker-a", records, {"page": 2}, page_number=1)
+
+    with factory() as session:
+        jobs = session.exec(select(Job).where(Job.user_id == user_id)).all()
+    assert saved == 1
+    assert len(jobs) == 1
+    assert jobs[0].external_id is None
+    assert jobs[0].dedupe_hash
+    db_engine.dispose()

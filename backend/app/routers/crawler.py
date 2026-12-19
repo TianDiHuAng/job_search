@@ -40,6 +40,10 @@ router = APIRouter(prefix="/api", tags=["crawler"])
 _SUPPORTED_SITES = {site.value for site in SiteId}
 _TERMINAL_STATUSES = {"completed", "failed", "cancelled"}
 _ACTIVE_STATUSES = {"queued", "running"}
+# A paused task still owns the (user, site) slot: creating a second active task
+# for the same user/site is rejected so a later resume cannot collide with it on
+# the partial unique index uq_crawl_task_active_user_site.
+_BLOCKING_STATUSES = {"queued", "running", "paused"}
 _EVENT_KIND = re.compile(r"[^A-Za-z0-9_-]")
 _UNSET = object()
 
@@ -84,13 +88,20 @@ def _provider_from_env() -> Any:
 
     In a container the API has no headed display or browser profile, so login
     must be served by the separate browser service. When ``BROWSER_SERVICE_URL``
-    and ``BROWSER_WORKER_TOKEN`` are configured (compose sets both) we use the
-    authenticated browser-service login provider. Otherwise we fall back to the
-    local provider for direct (non-compose) development.
+    is set the authenticated browser-service provider is used; if
+    ``BROWSER_WORKER_TOKEN`` is missing we fail closed rather than silently
+    falling back to the local headed provider (which cannot run in the API
+    container and would turn login into a 503). Only when
+    ``BROWSER_SERVICE_URL`` is *not* set do we use the local provider for direct
+    (non-compose) development.
     """
     service_url = (os.getenv("BROWSER_SERVICE_URL") or "").strip()
     worker_token = (os.getenv("BROWSER_WORKER_TOKEN") or "").strip()
-    if service_url and worker_token:
+    if service_url:
+        if not worker_token:
+            raise BrowserProviderError(
+                "BROWSER_WORKER_TOKEN is required when BROWSER_SERVICE_URL is set."
+            )
         from app.crawler.browser_remote import BrowserServiceLoginProvider
 
         return BrowserServiceLoginProvider(service_url, worker_token)
@@ -636,7 +647,7 @@ def create_crawl_task(
         select(CrawlTask).where(
             CrawlTask.user_id == current_user.id,
             CrawlTask.site == site,
-            CrawlTask.status.in_(tuple(_ACTIVE_STATUSES)),
+            CrawlTask.status.in_(tuple(_BLOCKING_STATUSES)),
         )
     ).first()
     if active is not None:
@@ -698,7 +709,14 @@ def _transition(
     repository: CrawlRepository,
 ) -> CrawlTaskOut:
     _owned_task(session, task_id, current_user.id)
-    changed = getattr(repository, f"{action}_task")(task_id)
+    try:
+        changed = getattr(repository, f"{action}_task")(task_id)
+    except IntegrityError:
+        # Resuming a paused task while another active task exists for the same
+        # user/site violates the partial unique index; report a fixed 409 rather
+        # than leaking a 500.
+        session.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_ERR_ACTIVE_EXISTS)
     if not changed:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

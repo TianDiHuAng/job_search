@@ -372,3 +372,59 @@ def test_docs_document_vnc_password_requirement():
 
     assert "BROWSER_VNC_PASSWORD" in env_example
     assert "required" in env_example.lower()
+
+
+# ---------------------------------------------------------------------------
+# 6. BROWSER_WORKER_TOKEN is required and fail-closed (deploy path)
+# ---------------------------------------------------------------------------
+
+
+def test_provider_from_env_fails_closed_without_worker_token(monkeypatch):
+    from app.routers import crawler as crawler_module
+
+    monkeypatch.setenv("BROWSER_SERVICE_URL", "http://browser:8765")
+    monkeypatch.delenv("BROWSER_WORKER_TOKEN", raising=False)
+
+    # A configured browser service with no token must fail closed, never fall
+    # back to the local headed provider (which the API container cannot run).
+    with pytest.raises(BrowserProviderError):
+        crawler_module._provider_from_env()
+
+
+def test_worker_build_engine_fails_fast_without_browser_worker_token(monkeypatch):
+    from app.worker import build_engine
+
+    monkeypatch.setenv("BROWSER_SERVICE_URL", "http://browser:8765")
+    monkeypatch.delenv("BROWSER_WORKER_TOKEN", raising=False)
+
+    with pytest.raises(RuntimeError) as excinfo:
+        build_engine()
+    message = str(excinfo.value)
+    assert "BROWSER_WORKER_TOKEN" in message
+    assert "\n" not in message
+
+
+def test_worker_reads_crawl_lease_seconds_from_env(monkeypatch):
+    from app.worker import _configured_lease_seconds
+
+    monkeypatch.delenv("CRAWL_LEASE_SECONDS", raising=False)
+    assert _configured_lease_seconds() == 300
+
+    monkeypatch.setenv("CRAWL_LEASE_SECONDS", "45")
+    assert _configured_lease_seconds() == 45
+
+    monkeypatch.setenv("CRAWL_LEASE_SECONDS", "not-a-number")
+    assert _configured_lease_seconds() == 300
+
+    monkeypatch.setenv("CRAWL_LEASE_SECONDS", "0")
+    assert _configured_lease_seconds() == 300
+
+
+def test_docs_document_browser_worker_token_requirement():
+    readme = (_WORKTREE_ROOT / "README.md").read_text(encoding="utf-8")
+    env_example = (_WORKTREE_ROOT / ".env.example").read_text(encoding="utf-8")
+
+    assert "BROWSER_WORKER_TOKEN" in readme
+    assert "required" in readme.lower()
+    assert "BROWSER_WORKER_TOKEN" in env_example
+    assert "required" in env_example.lower()

@@ -29,6 +29,10 @@ _SENSITIVE_VALUE = re.compile(
 _HTML_VALUE = re.compile(r"(?:<\s*/?\s*[a-zA-Z][^>]*>|&lt;\s*/?\s*[a-zA-Z])", re.I)
 
 
+class LeaseLostError(RuntimeError):
+    """Raised when a page operation cannot proceed because the lease was lost."""
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -36,7 +40,7 @@ def _now() -> datetime:
 class CrawlRepository:
     """Transactional persistence operations; accepts a session factory or Engine."""
 
-    def __init__(self, session_factory: Any, *, lease_seconds: int = 60):
+    def __init__(self, session_factory: Any, *, lease_seconds: int = 300):
         self.session_factory = session_factory
         self.lease_seconds = max(1, int(lease_seconds))
 
@@ -176,7 +180,14 @@ class CrawlRepository:
         *,
         page_number: int,
     ) -> int:
-        """Atomically upsert a page and commit its checkpoint and progress event."""
+        """Atomically upsert a page and commit its checkpoint and progress event.
+
+        Records are de-duplicated *within* the batch: two cards that resolve to
+        the same identity update one pending row instead of inserting duplicate
+        rows. This matters because the session uses ``autoflush=False`` in
+        production, so a duplicate INSERT would violate the unique constraint and
+        fail the whole page.
+        """
         now = _now()
         with self._session() as session:
             task = self._lock_task(session, task_id)
@@ -187,8 +198,8 @@ class CrawlRepository:
                 or task.lease_until is None
                 or task.lease_until <= now
             ):
-                raise RuntimeError("Crawler lease was lost.")
-            inserted_or_updated = 0
+                raise LeaseLostError("Crawler lease was lost.")
+            pending: dict[tuple[str, str], Job] = {}
             for record in jobs:
                 external_id = _bounded_text(record.external_id, 200) or None
                 url = _canonical_url(record.url)
@@ -196,21 +207,37 @@ class CrawlRepository:
                 if not external_id and not dedupe_hash:
                     material = "|".join((record.title.casefold(), record.company.casefold(), (record.city or "").casefold()))
                     dedupe_hash = hashlib.sha256(material.encode("utf-8")).hexdigest()
+                identity = (
+                    ("external_id", external_id)
+                    if external_id
+                    else ("dedupe_hash", dedupe_hash or "")
+                )
+                values = _job_values(record, url, external_id, dedupe_hash)
+                row = pending.get(identity)
+                if row is not None:
+                    # Same identity already staged in this page: update it in place.
+                    for key, value in values.items():
+                        setattr(row, key, value)
+                    row.crawled_at = now
+                    row.updated_at = now
+                    continue
                 query = select(Job).where(Job.user_id == task.user_id, Job.site == task.site)
                 if external_id:
                     query = query.where(Job.external_id == external_id)
                 else:
                     query = query.where(Job.external_id.is_(None), Job.dedupe_hash == dedupe_hash)
                 existing = session.exec(query.limit(1)).first()
-                values = _job_values(record, url, external_id, dedupe_hash)
                 if existing is None:
-                    session.add(Job(user_id=task.user_id, site=task.site, **values, crawled_at=now))
+                    row = Job(user_id=task.user_id, site=task.site, **values, crawled_at=now)
+                    session.add(row)
                 else:
                     for key, value in values.items():
                         setattr(existing, key, value)
                     existing.crawled_at = now
                     existing.updated_at = now
-                inserted_or_updated += 1
+                    row = existing
+                pending[identity] = row
+            inserted_or_updated = len(pending)
             task.checkpoint = _bounded_json(checkpoint)
             progress = dict(task.progress or {})
             progress["pages_completed"] = int(progress.get("pages_completed", 0)) + 1
@@ -230,6 +257,70 @@ class CrawlRepository:
             )
             session.commit()
             return inserted_or_updated
+
+    def record_page_failure(
+        self,
+        task_id: int,
+        worker_id: str,
+        page_number: int,
+        *,
+        max_attempts: int = 3,
+        error_code: str = "LEASE_LOST",
+        error_message: str = "The crawl page could not be committed because the worker lease was lost.",
+    ) -> str:
+        """Record a failed page attempt and fail the task once past the cap.
+
+        This is the bounded-retry backstop for a page whose commit keeps failing
+        because it lost its lease. It is safe to call even when the lease is no
+        longer valid: it never raises, and it moves the task to a fixed, terminal
+        ``failed`` state once ``max_attempts`` is exceeded. Return value is one of
+        ``"failed"``, ``"retry"`` or ``"ignored"``.
+        """
+        now = _now()
+        session: Session | None = None
+        try:
+            with self._session() as session:
+                task = self._lock_task(session, task_id)
+                if task is None or task.status in _TERMINAL:
+                    return "ignored"
+                if task.status == "paused":
+                    # A user pause is not a failure; leave the task paused and do
+                    # not count it toward the retry cap.
+                    return "ignored"
+                progress = dict(task.progress or {})
+                attempts = dict(progress.get("page_attempts") or {})
+                key = str(int(page_number))
+                count = int(attempts.get(key, 0)) + 1
+                if len(attempts) > 100 and key not in attempts:
+                    attempts = {}
+                attempts[key] = count
+                progress["page_attempts"] = attempts
+                task.progress = progress
+                task.updated_at = now
+                if count >= max(1, int(max_attempts)):
+                    task.status = "failed"
+                    task.error_code = error_code
+                    task.error_message = error_message
+                    task.finished_at = now
+                    task.worker_id = None
+                    task.lease_until = None
+                    self._append_event(session, task_id, "failed", error_message)
+                    session.commit()
+                    return "failed"
+                if task.status == "running" and task.worker_id == worker_id:
+                    task.status = "queued"
+                    task.worker_id = None
+                    task.lease_until = None
+                    self._append_event(session, task_id, "retry", "Crawl page will be retried.")
+                session.commit()
+                return "retry"
+        except Exception:
+            if session is not None:
+                try:
+                    session.rollback()
+                except Exception:
+                    pass
+            return "ignored"
 
     def finish_task(self, task_id: int, worker_id: str, status: str, *, error_code: str | None = None, error_message: str | None = None) -> bool:
         if status not in _TERMINAL:
