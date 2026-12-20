@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 
 import api from "../api/client";
+import { Brand } from "../components/Brand";
 
 /** Shape of `GET/PUT /api/settings/llm` (key is only ever returned masked). */
 interface LlmConfig {
@@ -113,77 +114,77 @@ export default function Settings() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-6 py-4">
-          <div className="flex items-center gap-3">
-            <Link to="/" className="text-sm text-slate-500 hover:text-slate-900">
-              ← 返回列表
+    <div className="jp-page">
+      <header className="jp-topbar">
+        <div className="jp-shell jp-topbar-inner max-w-3xl">
+          <div className="flex min-w-0 items-center gap-3">
+            <Link to="/" className="shrink-0">
+              <Brand />
             </Link>
-            <span className="text-slate-300">|</span>
-            <span className="text-lg font-semibold text-slate-900">
+            <span className="hidden text-slate-300 sm:inline">|</span>
+            <span className="hidden truncate font-display text-lg font-bold tracking-tight text-ink sm:inline">
               LLM 设置
             </span>
           </div>
+          <Link to="/" className="jp-navlink">
+            ← 返回列表
+          </Link>
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl px-6 py-8">
-        <div className="rounded-xl border border-slate-200 bg-white p-6">
-          <h1 className="text-base font-semibold text-slate-900">
+      <main className="jp-shell max-w-3xl py-8 sm:py-10">
+        <div className="jp-card animate-rise p-6 sm:p-8">
+          <p className="jp-eyebrow">MODEL SETTINGS</p>
+          <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-ink">
             模型服务配置
           </h1>
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="mt-2 text-sm text-slate-500">
             配置用于 AI 功能的 OpenAI 兼容接口。API 密钥仅会加密保存，并以掩码形式显示。
           </p>
 
           {loadError ? (
-            <p role="alert" className="mt-4 text-sm text-red-600">
+            <p role="alert" className="mt-4 text-sm font-medium text-rose">
               {loadError}
             </p>
           ) : loading ? (
             <p className="mt-4 text-sm text-slate-500">加载中…</p>
           ) : (
-            <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
+            <form className="mt-7 space-y-5" onSubmit={handleSubmit}>
               <label className="block">
-                <span className="mb-1 block text-sm text-slate-700">
-                  Base URL
-                </span>
+                <span className="jp-label">Base URL</span>
                 <input
                   type="url"
                   required
                   value={baseUrl}
                   onChange={(event) => setBaseUrl(event.target.value)}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-500"
+                  className="jp-input"
                   placeholder="https://api.deepseek.com"
                 />
               </label>
 
               <label className="block">
-                <span className="mb-1 block text-sm text-slate-700">模型</span>
+                <span className="jp-label">模型</span>
                 <input
                   type="text"
                   required
                   value={model}
                   onChange={(event) => setModel(event.target.value)}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-500"
+                  className="jp-input"
                   placeholder="deepseek-chat"
                 />
               </label>
 
               <label className="block">
-                <span className="mb-1 block text-sm text-slate-700">
-                  API 密钥
-                </span>
+                <span className="jp-label">API 密钥</span>
                 <input
                   type="password"
                   autoComplete="off"
                   value={apiKey}
                   onChange={(event) => setApiKey(event.target.value)}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-500"
+                  className="jp-input"
                   placeholder={hasKey ? "留空则保持现有密钥不变" : "请输入 API 密钥"}
                 />
-                <span className="mt-1 block text-xs text-slate-500">
+                <span className="mt-1.5 block text-xs text-slate-500">
                   {hasKey
                     ? `已保存密钥：${masked}（留空保存则保持不变）`
                     : "尚未配置密钥"}
@@ -191,12 +192,12 @@ export default function Settings() {
               </label>
 
               {saveError ? (
-                <p role="alert" className="text-sm text-red-600">
+                <p role="alert" className="text-sm font-medium text-rose">
                   {saveError}
                 </p>
               ) : null}
               {saveMessage ? (
-                <p role="status" className="text-sm text-emerald-600">
+                <p role="status" className="text-sm font-medium text-emerald-600">
                   {saveMessage}
                 </p>
               ) : null}
@@ -206,8 +207,8 @@ export default function Settings() {
                   role="status"
                   className={
                     checkResult.ok
-                      ? "text-sm text-emerald-600"
-                      : "text-sm text-amber-700"
+                      ? "text-sm font-medium text-emerald-600"
+                      : "text-sm font-medium text-amber-700"
                   }
                 >
                   {checkResult.ok ? "连接成功：" : "连接失败："}
@@ -219,7 +220,7 @@ export default function Settings() {
                 <button
                   type="submit"
                   disabled={saving || checking}
-                  className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-60"
+                  className="jp-btn jp-btn-primary"
                 >
                   {saving ? "保存中…" : "保存"}
                 </button>
@@ -227,7 +228,7 @@ export default function Settings() {
                   type="button"
                   onClick={() => void handleCheck()}
                   disabled={saving || checking}
-                  className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                  className="jp-btn jp-btn-ghost"
                 >
                   {checking ? "测试中…" : "测试连接"}
                 </button>

@@ -23,6 +23,7 @@ import {
   type Application,
   type ApplicationPrepareResult,
 } from "../api/applications";
+import { Brand } from "../components/Brand";
 
 /** Board columns in workflow order, with their Chinese display labels. */
 const STATUS_COLUMNS: { status: string; label: string }[] = [
@@ -169,32 +170,31 @@ export default function Applications() {
   const isEmpty = !loading && items !== null && total === 0;
 
   return (
-    <div className="min-h-screen bg-slate-100">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
-          <div className="flex items-center gap-3">
-            <Link to="/" className="text-sm text-slate-500 hover:text-slate-900">
-              ← 返回列表
+    <div className="jp-page">
+      <header className="jp-topbar">
+        <div className="jp-shell jp-topbar-inner max-w-7xl">
+          <div className="flex min-w-0 items-center gap-3">
+            <Link to="/" className="shrink-0">
+              <Brand />
             </Link>
-            <span className="text-slate-300">|</span>
-            <span className="text-lg font-semibold text-slate-900">投递看板</span>
+            <span className="hidden text-slate-300 sm:inline">|</span>
+            <span className="hidden truncate font-display text-lg font-bold tracking-tight text-ink sm:inline">
+              投递看板
+            </span>
           </div>
-          <div className="flex items-center gap-3 text-sm text-slate-600">
-            <Link
-              to="/jobs"
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-slate-700 hover:bg-slate-50"
-            >
+          <div className="flex items-center gap-2">
+            <Link to="/jobs" className="jp-navlink">
               岗位池
             </Link>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-4 px-6 py-8">
+      <main className="jp-shell max-w-7xl space-y-4 py-8 sm:py-10">
         {loadError ? (
           <p
             role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+            className="rounded-2xl border border-rose/30 bg-rose/5 p-3.5 text-sm font-medium text-rose"
           >
             {loadError}
           </p>
@@ -202,7 +202,7 @@ export default function Applications() {
         {actionError ? (
           <p
             role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+            className="rounded-2xl border border-rose/30 bg-rose/5 p-3.5 text-sm font-medium text-rose"
           >
             {actionError}
           </p>
@@ -211,7 +211,7 @@ export default function Applications() {
         {loading && items === null ? (
           <p className="text-sm text-slate-500">加载中…</p>
         ) : isEmpty ? (
-          <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
+          <div className="jp-empty">
             还没有投递记录，去岗位池点击“准备投递”即可加入看板。
           </div>
         ) : (
@@ -224,17 +224,15 @@ export default function Applications() {
                 <section
                   key={column.status}
                   data-testid={`column-${column.status}`}
-                  className="flex w-72 shrink-0 flex-col rounded-xl border border-slate-200 bg-slate-50"
+                  className="flex w-72 shrink-0 flex-col rounded-2xl border border-line bg-white/70 shadow-card"
                 >
-                  <h2 className="flex items-center justify-between border-b border-slate-200 px-3 py-2 text-sm font-semibold text-slate-900">
+                  <h2 className="flex items-center justify-between gap-2 border-b border-line px-4 py-3 font-display text-sm font-bold tracking-tight text-ink">
                     <span>{column.label}</span>
-                    <span className="rounded bg-slate-200 px-2 py-0.5 text-xs text-slate-600">
-                      {columnItems.length}
-                    </span>
+                    <span className="jp-badge jp-badge-weak">{columnItems.length}</span>
                   </h2>
                   <div className="flex-1 space-y-3 p-3">
                     {columnItems.length === 0 ? (
-                      <p className="rounded-lg border border-dashed border-slate-200 px-2 py-6 text-center text-xs text-slate-400">
+                      <p className="rounded-xl border border-dashed border-line px-3 py-8 text-center text-xs text-slate-400">
                         暂无
                       </p>
                     ) : (
@@ -252,10 +250,10 @@ export default function Applications() {
                           <article
                             key={application.id}
                             data-testid={`card-${application.id}`}
-                            className="space-y-2 rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-700 shadow-sm"
+                            className="jp-card jp-card-hover space-y-2.5 p-3.5 text-sm text-ink-700"
                           >
                             <div>
-                              <p className="font-medium text-slate-900">
+                              <p className="font-display font-bold leading-snug text-ink">
                                 {application.job.title}
                               </p>
                               <p className="mt-0.5 text-xs text-slate-500">
@@ -266,16 +264,14 @@ export default function Applications() {
                               </p>
                             </div>
 
-                            <p className="text-xs text-slate-600">
+                            <span className="jp-badge jp-badge-good">
                               {application.score != null
                                 ? `匹配度 ${application.score}`
                                 : "暂无匹配分"}
-                            </p>
+                            </span>
 
                             <label className="block">
-                              <span className="mb-1 block text-xs text-slate-500">
-                                状态
-                              </span>
+                              <span className="jp-label">状态</span>
                               <select
                                 data-testid={`status-select-${application.id}`}
                                 aria-label={`状态：${application.job.title}`}
@@ -287,7 +283,7 @@ export default function Applications() {
                                     event.target.value,
                                   )
                                 }
-                                className="w-full rounded-md border border-slate-300 px-2 py-1 text-xs"
+                                className="jp-input py-1.5 text-xs"
                               >
                                 {STATUS_COLUMNS.map((option) => (
                                   <option key={option.status} value={option.status}>
@@ -298,9 +294,7 @@ export default function Applications() {
                             </label>
 
                             <label className="block">
-                              <span className="mb-1 block text-xs text-slate-500">
-                                备注
-                              </span>
+                              <span className="jp-label">备注</span>
                               <textarea
                                 data-testid={`notes-${application.id}`}
                                 aria-label={`备注：${application.job.title}`}
@@ -315,7 +309,7 @@ export default function Applications() {
                                     [application.id]: event.target.value,
                                   }))
                                 }
-                                className="w-full resize-y rounded-md border border-slate-300 px-2 py-1 text-xs"
+                                className="jp-textarea py-1.5 text-xs"
                               />
                             </label>
 
@@ -325,7 +319,7 @@ export default function Applications() {
                                 data-testid={`save-notes-${application.id}`}
                                 onClick={() => void handleSaveNotes(application)}
                                 disabled={busy}
-                                className="rounded-md border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                                className="jp-btn jp-btn-ghost jp-btn-sm"
                               >
                                 保存备注
                               </button>
@@ -334,7 +328,7 @@ export default function Applications() {
                                 data-testid={`prepare-${application.id}`}
                                 onClick={() => void handlePrepare(application)}
                                 disabled={busy}
-                                className="rounded-md border border-indigo-300 px-2 py-1 text-xs text-indigo-700 hover:bg-indigo-50 disabled:opacity-60"
+                                className="jp-btn jp-btn-primary jp-btn-sm"
                               >
                                 {busy ? "准备中…" : "准备投递"}
                               </button>
@@ -344,7 +338,7 @@ export default function Applications() {
                                   href={jobUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="rounded-md border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
+                                  className="jp-btn jp-btn-ghost jp-btn-sm"
                                 >
                                   打开岗位
                                 </a>
@@ -352,7 +346,7 @@ export default function Applications() {
                                 <span
                                   data-testid={`open-job-${application.id}`}
                                   aria-disabled="true"
-                                  className="rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-400"
+                                  className="jp-btn jp-btn-ghost jp-btn-sm cursor-not-allowed opacity-50"
                                 >
                                   打开岗位
                                 </span>
@@ -362,9 +356,9 @@ export default function Applications() {
                             {prepareResult ? (
                               <div
                                 data-testid={`prepare-result-${application.id}`}
-                                className="space-y-1 rounded-md border border-emerald-200 bg-emerald-50 p-2 text-xs text-emerald-900"
+                                className="space-y-1 rounded-xl border border-mint/30 bg-mint/5 p-2.5 text-xs text-emerald-900"
                               >
-                                <p className="font-medium">已准备投递材料。</p>
+                                <p className="font-semibold">已准备投递材料。</p>
                                 {greeting ? (
                                   <p className="whitespace-pre-wrap">
                                     招呼语：{greeting}

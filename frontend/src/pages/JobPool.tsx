@@ -242,15 +242,15 @@ function verdictLabel(verdict: string): string {
 function verdictClass(verdict: string): string {
   switch (verdict) {
     case "strong":
-      return "bg-emerald-100 text-emerald-800";
+      return "jp-badge-strong";
     case "good":
-      return "bg-sky-100 text-sky-800";
+      return "jp-badge-good";
     case "fair":
-      return "bg-amber-100 text-amber-800";
+      return "jp-badge-fair";
     case "weak":
-      return "bg-slate-200 text-slate-700";
+      return "jp-badge-weak";
     default:
-      return "bg-slate-100 text-slate-700";
+      return "jp-badge-weak";
   }
 }
 
@@ -276,15 +276,15 @@ function MatchDetailPanel({ report }: { report: MatchReport }) {
   return (
     <div
       data-testid="match-detail"
-      className="mt-3 space-y-3 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700"
+      className="mt-3 space-y-3 rounded-2xl border border-line bg-porcelain/60 p-4 text-sm text-ink-700"
     >
-      <p>
+      <p className="font-medium text-ink">
         综合匹配度：{report.score}（{verdictLabel(report.verdict)}）· 引擎：
         {report.engine}
       </p>
       {dimensionEntries.length > 0 ? (
         <div>
-          <h3 className="font-medium text-slate-900">维度</h3>
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">维度</h3>
           <ul className="mt-1 space-y-0.5">
             {dimensionEntries.map(([key, raw]) => {
               const dim = asDimension(raw);
@@ -302,7 +302,7 @@ function MatchDetailPanel({ report }: { report: MatchReport }) {
       {sections.map((section) =>
         section.items.length > 0 ? (
           <div key={section.label}>
-            <h3 className="font-medium text-slate-900">{section.label}</h3>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">{section.label}</h3>
             <ul className="mt-1 list-disc pl-5">
               {section.items.map((item, index) => (
                 <li key={`${section.label}-${index}`}>{item}</li>
@@ -368,15 +368,15 @@ function MaterialsPanel({ jobId, useLlm }: { jobId: number; useLlm: boolean }) {
   return (
     <div
       data-testid={`materials-panel-${jobId}`}
-      className="mt-3 space-y-3 rounded-md border border-slate-200 bg-white p-3 text-sm text-slate-700"
+      className="mt-3 space-y-3 rounded-2xl border border-line bg-porcelain/50 p-4 text-sm text-ink-700"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs text-slate-500">求职素材</span>
+        <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">求职素材</span>
         <button
           type="button"
           onClick={() => void handleGenerate("greeting")}
           disabled={busyKind !== null}
-          className="rounded-md border border-slate-300 px-3 py-1 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+          className="jp-btn jp-btn-ghost jp-btn-sm"
         >
           {busyKind === "greeting" ? "生成中…" : "生成招呼语"}
         </button>
@@ -384,43 +384,43 @@ function MaterialsPanel({ jobId, useLlm }: { jobId: number; useLlm: boolean }) {
           type="button"
           onClick={() => void handleGenerate("tailored_resume")}
           disabled={busyKind !== null}
-          className="rounded-md border border-slate-300 px-3 py-1 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+          className="jp-btn jp-btn-subtle jp-btn-sm"
         >
           {busyKind === "tailored_resume" ? "生成中…" : "生成定制简历"}
         </button>
       </div>
       {error ? (
-        <p role="alert" className="text-xs text-red-600">
+        <p role="alert" className="text-xs font-medium text-rose">
           {error}
         </p>
       ) : null}
       {greeting ? (
-        <div data-testid="greeting-result" className="space-y-1">
+        <div data-testid="greeting-result" className="space-y-1.5 rounded-xl bg-white p-3 ring-1 ring-inset ring-line">
           <div className="flex flex-wrap items-start justify-between gap-2">
-            <h3 className="font-medium text-slate-900">招呼语</h3>
+            <h3 className="font-semibold text-ink">招呼语</h3>
             <button
               type="button"
               onClick={() => void handleCopy(greetingText)}
-              className="rounded-md border border-slate-300 px-2 py-0.5 text-xs text-slate-700 hover:bg-slate-50"
+              className="jp-btn jp-btn-ghost jp-btn-sm"
             >
               复制
             </button>
           </div>
-          <p data-testid="greeting-text" className="whitespace-pre-wrap">
+          <p data-testid="greeting-text" className="whitespace-pre-wrap text-slate-600">
             {greetingText}
           </p>
           {copyState === "copied" ? (
-            <p className="text-xs text-emerald-700">已复制</p>
+            <p className="text-xs font-medium text-emerald-700">已复制</p>
           ) : copyState === "failed" ? (
-            <p className="text-xs text-amber-700">复制失败，请手动选择文本复制。</p>
+            <p className="text-xs font-medium text-amber-700">复制失败，请手动选择文本复制。</p>
           ) : null}
         </div>
       ) : null}
       {tailored ? (
-        <div data-testid="tailored-resume-preview" className="space-y-1">
-          <h3 className="font-medium text-slate-900">定制简历预览</h3>
+        <div data-testid="tailored-resume-preview" className="space-y-1.5 rounded-xl bg-white p-3 ring-1 ring-inset ring-line">
+          <h3 className="font-semibold text-ink">定制简历预览</h3>
           {summary ? (
-            <p className="whitespace-pre-wrap">{summary}</p>
+            <p className="whitespace-pre-wrap text-slate-600">{summary}</p>
           ) : (
             <p className="text-xs text-slate-500">暂无摘要</p>
           )}
@@ -429,10 +429,7 @@ function MaterialsPanel({ jobId, useLlm }: { jobId: number; useLlm: boolean }) {
               <span className="text-xs text-slate-500">技能</span>
               <ul className="mt-1 flex flex-wrap gap-2">
                 {skills.map((label, index) => (
-                  <li
-                    key={`${label}-${index}`}
-                    className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600"
-                  >
+                  <li key={`${label}-${index}`} className="jp-chip">
                     {label}
                   </li>
                 ))}
@@ -441,7 +438,7 @@ function MaterialsPanel({ jobId, useLlm }: { jobId: number; useLlm: boolean }) {
           ) : null}
         </div>
       ) : null}
-      {warning ? <p className="text-xs text-amber-700">{warning}</p> : null}
+      {warning ? <p className="text-xs font-medium text-amber-700">{warning}</p> : null}
     </div>
   );
 }
@@ -849,45 +846,54 @@ export default function JobPool() {
   const total = jobsPage?.total ?? 0;
   const currentPage = Math.floor(offset / PAGE_SIZE) + 1;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const sessionStatusLabel =
+    SESSION_STATUS_LABELS[selectedSession?.status ?? "needs_login"] ?? "未知";
 
   return (
-    <div className="min-h-screen bg-slate-100">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
-          <div className="flex items-center gap-3">
-            <Link to="/" className="text-sm text-slate-500 hover:text-slate-900">
+    <div className="jp-page">
+      <header className="jp-topbar">
+        <div className="jp-shell jp-topbar-inner">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Link
+              to="/"
+              className="shrink-0 text-sm font-medium text-slate-500 transition hover:text-brand-600"
+            >
               ← 返回列表
             </Link>
             <span className="text-slate-300">|</span>
-            <span className="text-lg font-semibold text-slate-900">岗位池</span>
+            <span className="truncate font-display text-lg font-bold tracking-tight text-ink">
+              岗位池
+            </span>
           </div>
           {sessions ? (
-            <span className="text-sm text-slate-600">
-              {siteLabel}：{SESSION_STATUS_LABELS[selectedSession?.status ?? "needs_login"] ?? "未知"}
+            <span className="jp-chip shrink-0">
+              {siteLabel}：{sessionStatusLabel}
             </span>
           ) : null}
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-6 px-6 py-8">
+      <main className="jp-shell space-y-6 py-8 sm:py-10">
         {error ? (
-          <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <p role="alert" className="rounded-2xl border border-rose/30 bg-rose/5 p-3.5 text-sm font-medium text-rose">
             {error}
           </p>
         ) : null}
         {statusMessage ? (
-          <p role="status" className="text-sm text-emerald-700">
+          <p role="status" className="text-sm font-medium text-emerald-700">
             {statusMessage}
           </p>
         ) : null}
 
-        <section className="rounded-xl border border-slate-200 bg-white p-6">
+        <section className="jp-card animate-rise p-5 sm:p-6">
           <div
             role="group"
             aria-label="爬取站点"
-            className="mb-4 flex flex-wrap items-center gap-2"
+            className="flex flex-wrap items-center gap-2"
           >
-            <span className="text-sm text-slate-500">爬取站点</span>
+            <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              爬取站点
+            </span>
             {SUPPORTED_SITES.map((option) => {
               const active = option.id === site;
               return (
@@ -896,22 +902,21 @@ export default function JobPool() {
                   type="button"
                   aria-pressed={active}
                   onClick={() => handleSelectSite(option.id)}
-                  className={
-                    active
-                      ? "rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white"
-                      : "rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
-                  }
+                  className={active ? "jp-navlink jp-navlink-active" : "jp-navlink"}
                 >
                   {option.label}
                 </button>
               );
             })}
           </div>
+
+          <div className="jp-divider" />
+
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-base font-semibold text-slate-900">站点会话</h2>
+              <h2 className="font-display text-lg font-bold tracking-tight text-ink">站点会话</h2>
               <p className="mt-1 text-sm text-slate-500">
-                {siteLabel}：{SESSION_STATUS_LABELS[selectedSession?.status ?? "needs_login"] ?? "未知"}
+                {siteLabel}：{sessionStatusLabel}
                 {selectedSession?.last_error ? `（${selectedSession.last_error}）` : ""}
               </p>
             </div>
@@ -920,7 +925,7 @@ export default function JobPool() {
                 type="button"
                 onClick={() => void handleBeginLogin()}
                 disabled={sessionBusy}
-                className="rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                className="jp-btn jp-btn-primary jp-btn-sm"
               >
                 {sessionBusy ? "处理中…" : `登录 ${siteLabel}`}
               </button>
@@ -929,7 +934,7 @@ export default function JobPool() {
                   type="button"
                   onClick={() => void handleRefreshLogin()}
                   disabled={sessionBusy}
-                  className="rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                  className="jp-btn jp-btn-ghost jp-btn-sm"
                 >
                   刷新登录状态
                 </button>
@@ -944,86 +949,86 @@ export default function JobPool() {
           ) : null}
         </section>
 
-        <section className="rounded-xl border border-slate-200 bg-white p-6">
-          <h2 className="text-base font-semibold text-slate-900">搜索与偏好</h2>
-          <form className="mt-4 grid gap-4 sm:grid-cols-2" onSubmit={handleSavePreferences}>
+        <section className="jp-card animate-rise p-5 sm:p-6">
+          <h2 className="font-display text-lg font-bold tracking-tight text-ink">搜索与偏好</h2>
+          <form className="mt-5 grid gap-4 sm:grid-cols-2" onSubmit={handleSavePreferences}>
             <label className="block">
-              <span className="mb-1 block text-sm text-slate-700">目标职位（逗号分隔）</span>
+              <span className="jp-label">目标职位（逗号分隔）</span>
               <input
                 aria-label="目标职位"
                 type="text"
                 value={targetRoles}
                 onChange={(event) => setTargetRoles(event.target.value)}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                className="jp-input"
                 placeholder="前端工程师, 后端工程师"
               />
             </label>
             <label className="block">
-              <span className="mb-1 block text-sm text-slate-700">目标城市（逗号分隔）</span>
+              <span className="jp-label">目标城市（逗号分隔）</span>
               <input
                 aria-label="目标城市"
                 type="text"
                 value={cities}
                 onChange={(event) => setCities(event.target.value)}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                className="jp-input"
                 placeholder="上海, 北京"
               />
             </label>
             <label className="block">
-              <span className="mb-1 block text-sm text-slate-700">最低薪资</span>
+              <span className="jp-label">最低薪资</span>
               <input
                 aria-label="最低薪资"
                 type="number"
                 value={salaryMin}
                 onChange={(event) => setSalaryMin(event.target.value)}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                className="jp-input"
               />
             </label>
             <label className="block">
-              <span className="mb-1 block text-sm text-slate-700">最高薪资</span>
+              <span className="jp-label">最高薪资</span>
               <input
                 aria-label="最高薪资"
                 type="number"
                 value={salaryMax}
                 onChange={(event) => setSalaryMax(event.target.value)}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                className="jp-input"
               />
             </label>
             <label className="block">
-              <span className="mb-1 block text-sm text-slate-700">职位类型</span>
+              <span className="jp-label">职位类型</span>
               <input
                 aria-label="职位类型"
                 type="text"
                 value={jobType}
                 onChange={(event) => setJobType(event.target.value)}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                className="jp-input"
                 placeholder="全职"
               />
             </label>
             <label className="block">
-              <span className="mb-1 block text-sm text-slate-700">经验要求</span>
+              <span className="jp-label">经验要求</span>
               <input
                 aria-label="经验要求"
                 type="text"
                 value={experienceLevel}
                 onChange={(event) => setExperienceLevel(event.target.value)}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                className="jp-input"
                 placeholder="3-5年"
               />
             </label>
             <label className="block">
-              <span className="mb-1 block text-sm text-slate-700">学历要求</span>
+              <span className="jp-label">学历要求</span>
               <input
                 aria-label="学历要求"
                 type="text"
                 value={degree}
                 onChange={(event) => setDegree(event.target.value)}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                className="jp-input"
                 placeholder="本科"
               />
             </label>
             <label className="block">
-              <span className="mb-1 block text-sm text-slate-700">最大页数</span>
+              <span className="jp-label">最大页数</span>
               <input
                 aria-label="最大页数"
                 type="number"
@@ -1031,23 +1036,24 @@ export default function JobPool() {
                 max={100}
                 value={maxPages}
                 onChange={(event) => setMaxPages(event.target.value)}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                className="jp-input"
               />
             </label>
-            <label className="flex items-center gap-2 text-sm text-slate-700">
+            <label className="flex items-center gap-2.5 rounded-xl border border-line bg-porcelain/60 px-3.5 py-2.5 text-sm text-slate-700">
               <input
                 aria-label="远程优先"
                 type="checkbox"
                 checked={remoteOk}
                 onChange={(event) => setRemoteOk(event.target.checked)}
+                className="h-4 w-4 rounded border-line text-brand focus:ring-brand/30"
               />
               优先远程职位
             </label>
-            <div className="flex items-end gap-3 sm:col-span-2">
+            <div className="flex flex-wrap items-end gap-3 sm:col-span-2">
               <button
                 type="submit"
                 disabled={savingPrefs}
-                className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                className="jp-btn jp-btn-ghost"
               >
                 {savingPrefs ? "保存中…" : "保存偏好"}
               </button>
@@ -1055,7 +1061,7 @@ export default function JobPool() {
                 type="button"
                 onClick={() => void handleCreateTask()}
                 disabled={creating}
-                className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-60"
+                className="jp-btn jp-btn-primary"
               >
                 {creating ? "创建中…" : "开始爬取"}
               </button>
@@ -1064,19 +1070,29 @@ export default function JobPool() {
         </section>
 
         {task ? (
-          <section className="rounded-xl border border-slate-200 bg-white p-6" data-testid="task-panel">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <section className="jp-card animate-rise p-5 sm:p-6" data-testid="task-panel">
+            <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <h2 className="text-base font-semibold text-slate-900">任务进度</h2>
+                <h2 className="font-display text-lg font-bold tracking-tight text-ink">任务进度</h2>
                 <p className="mt-1 text-sm text-slate-600">
                   状态：{TASK_STATUS_LABELS[task.status]}
                   {streaming ? " · 实时更新中" : ""}
                 </p>
-                <p className="mt-1 text-sm text-slate-600">
+                <div className="mt-4 grid grid-cols-2 gap-3 sm:max-w-xs">
+                  <div className="jp-kpi">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">已完成页数</p>
+                    <p className="jp-kpi-value mt-1.5">{pagesCompleted}</p>
+                  </div>
+                  <div className="jp-kpi">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">已保存岗位</p>
+                    <p className="jp-kpi-value mt-1.5">{jobsSaved}</p>
+                  </div>
+                </div>
+                <p className="mt-3 text-sm text-slate-600">
                   已完成 {pagesCompleted} 页，已保存 {jobsSaved} 个岗位
                 </p>
                 {task.error_message ? (
-                  <p className="mt-1 text-sm text-red-600">{task.error_message}</p>
+                  <p className="mt-1 text-sm font-medium text-rose">{task.error_message}</p>
                 ) : null}
               </div>
               <div className="flex flex-wrap gap-2">
@@ -1085,7 +1101,7 @@ export default function JobPool() {
                     type="button"
                     onClick={() => void handleTaskAction("pause")}
                     disabled={actionBusy}
-                    className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                    className="jp-btn jp-btn-ghost"
                   >
                     暂停
                   </button>
@@ -1095,7 +1111,7 @@ export default function JobPool() {
                     type="button"
                     onClick={() => void handleTaskAction("resume")}
                     disabled={actionBusy}
-                    className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                    className="jp-btn jp-btn-ghost"
                   >
                     继续
                   </button>
@@ -1105,7 +1121,7 @@ export default function JobPool() {
                     type="button"
                     onClick={() => void handleTaskAction("cancel")}
                     disabled={actionBusy}
-                    className="rounded-md border border-red-300 px-4 py-2 text-sm text-red-700 hover:bg-red-50 disabled:opacity-60"
+                    className="jp-btn jp-btn-danger"
                   >
                     取消任务
                   </button>
@@ -1115,16 +1131,17 @@ export default function JobPool() {
           </section>
         ) : null}
 
-        <section className="rounded-xl border border-slate-200 bg-white p-6">
+        <section className="animate-rise">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-base font-semibold text-slate-900">岗位列表</h2>
+            <h2 className="font-display text-xl font-bold tracking-tight text-ink">岗位列表</h2>
             <div className="flex flex-wrap items-center gap-3">
-              <label className="flex items-center gap-2 text-sm text-slate-700">
+              <label className="flex items-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-sm text-slate-700">
                 <input
                   aria-label="使用 LLM 增强"
                   type="checkbox"
                   checked={useLlm}
                   onChange={(event) => setUseLlm(event.target.checked)}
+                  className="h-4 w-4 rounded border-line text-brand focus:ring-brand/30"
                 />
                 使用 LLM 增强
               </label>
@@ -1132,11 +1149,11 @@ export default function JobPool() {
                 type="button"
                 onClick={() => void handleBatchMatch()}
                 disabled={batchBusy || !jobsPage || jobsPage.items.length === 0}
-                className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-60"
+                className="jp-btn jp-btn-primary jp-btn-sm"
               >
                 {batchBusy ? "批量匹配中…" : "批量匹配"}
               </button>
-              <span className="text-sm text-slate-500">共 {total} 个岗位</span>
+              <span className="text-sm font-medium text-slate-500">共 {total} 个岗位</span>
             </div>
           </div>
 
@@ -1145,7 +1162,7 @@ export default function JobPool() {
               aria-label="岗位站点"
               value={filterSite}
               onChange={(event) => setFilterSite(event.target.value)}
-              className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+              className="jp-input"
             >
               <option value="">全部站点</option>
               {SUPPORTED_SITES.map((option) => (
@@ -1159,7 +1176,7 @@ export default function JobPool() {
               type="text"
               value={filterTitle}
               onChange={(event) => setFilterTitle(event.target.value)}
-              className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+              className="jp-input"
               placeholder="职位"
             />
             <input
@@ -1167,7 +1184,7 @@ export default function JobPool() {
               type="text"
               value={filterCompany}
               onChange={(event) => setFilterCompany(event.target.value)}
-              className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+              className="jp-input"
               placeholder="公司"
             />
             <input
@@ -1175,32 +1192,33 @@ export default function JobPool() {
               type="text"
               value={filterLocation}
               onChange={(event) => setFilterLocation(event.target.value)}
-              className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+              className="jp-input"
               placeholder="城市"
             />
-            <button
-              type="submit"
-              className="rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
-            >
+            <button type="submit" className="jp-btn jp-btn-ghost">
               筛选
             </button>
           </form>
 
           {jobsLoading ? (
-            <p className="mt-4 text-sm text-slate-500">加载中…</p>
+            <p className="mt-5 text-sm text-slate-500">加载中…</p>
           ) : !jobsPage || jobsPage.items.length === 0 ? (
-            <div className="mt-4 rounded-lg border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
+            <div className="jp-empty mt-5">
               还没有岗位，创建爬取任务后即可在此查看。
             </div>
           ) : (
-            <ul className="mt-4 space-y-3">
+            <ul className="mt-5 space-y-3">
               {jobsPage.items.map((job) => {
                 const report = matches[job.id];
                 return (
-                  <li key={job.id} className="rounded-lg border border-slate-200 p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-medium text-slate-900">{job.title}</span>
-                      <span className="text-sm text-emerald-700">{jobSalary(job)}</span>
+                  <li key={job.id} className="jp-card jp-card-hover p-5">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <h3 className="font-display text-base font-bold tracking-tight text-ink">
+                        {job.title}
+                      </h3>
+                      <span className="inline-flex shrink-0 items-center rounded-lg bg-mint/10 px-2.5 py-1 text-sm font-semibold text-emerald-700 ring-1 ring-inset ring-mint/30">
+                        {jobSalary(job)}
+                      </span>
                     </div>
                     <p className="mt-1 text-sm text-slate-600">
                       {job.company}
@@ -1209,24 +1227,19 @@ export default function JobPool() {
                       {job.degree_text ? ` · ${job.degree_text}` : ""}
                     </p>
                     {job.tags.length > 0 ? (
-                      <p className="mt-2 flex flex-wrap gap-2">
+                      <p className="mt-2.5 flex flex-wrap gap-1.5">
                         {job.tags.map((tag, index) => (
-                          <span
-                            key={`${job.id}-tag-${index}`}
-                            className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600"
-                          >
+                          <span key={`${job.id}-tag-${index}`} className="jp-chip">
                             {tag}
                           </span>
                         ))}
                       </p>
                     ) : null}
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
                       {report ? (
                         <span
                           data-testid={`match-badge-${job.id}`}
-                          className={`rounded px-2 py-0.5 text-xs font-medium ${verdictClass(
-                            report.verdict,
-                          )}`}
+                          className={`jp-badge ${verdictClass(report.verdict)}`}
                         >
                           匹配度 {report.score} · {verdictLabel(report.verdict)}
                         </span>
@@ -1235,7 +1248,7 @@ export default function JobPool() {
                         type="button"
                         onClick={() => void handleMatch(job)}
                         disabled={Boolean(matchBusy[job.id])}
-                        className="rounded-md border border-slate-300 px-3 py-1 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                        className="jp-btn jp-btn-ghost jp-btn-sm"
                       >
                         {matchBusy[job.id] ? "匹配中…" : "匹配"}
                       </button>
@@ -1243,7 +1256,7 @@ export default function JobPool() {
                         type="button"
                         onClick={() => void handlePrepareApplication(job)}
                         disabled={Boolean(prepareBusy[job.id])}
-                        className="rounded-md border border-indigo-300 px-3 py-1 text-xs text-indigo-700 hover:bg-indigo-50 disabled:opacity-60"
+                        className="jp-btn jp-btn-primary jp-btn-sm"
                       >
                         {prepareBusy[job.id] ? "准备中…" : "准备投递"}
                       </button>
@@ -1251,7 +1264,7 @@ export default function JobPool() {
                         <button
                           type="button"
                           onClick={() => toggleDetail(job.id)}
-                          className="rounded-md border border-slate-300 px-3 py-1 text-xs text-slate-700 hover:bg-slate-50"
+                          className="jp-btn jp-btn-subtle jp-btn-sm"
                         >
                           详情
                         </button>
@@ -1267,23 +1280,23 @@ export default function JobPool() {
             </ul>
           )}
 
-          <div className="mt-4 flex items-center justify-between text-sm text-slate-600">
+          <div className="mt-5 flex items-center justify-between text-sm text-slate-600">
             <button
               type="button"
               onClick={() => void loadJobs(Math.max(0, offset - PAGE_SIZE))}
               disabled={offset <= 0}
-              className="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40"
+              className="jp-btn jp-btn-ghost jp-btn-sm"
             >
               上一页
             </button>
-            <span>
+            <span className="font-medium">
               第 {currentPage} / {totalPages} 页
             </span>
             <button
               type="button"
               onClick={() => void loadJobs(offset + PAGE_SIZE)}
               disabled={offset + PAGE_SIZE >= total}
-              className="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40"
+              className="jp-btn jp-btn-ghost jp-btn-sm"
             >
               下一页
             </button>
