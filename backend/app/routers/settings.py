@@ -13,6 +13,7 @@ from app.config import get_settings
 from app.db import get_session
 from app.deps import get_current_user
 from app.llm.client import check_connectivity
+from app.llm.user_config import resolve_user_llm_config
 from app.models import Setting, User
 from app.security import decrypt_str, encrypt_str
 
@@ -136,16 +137,13 @@ async def check_llm(
     session: Session = Depends(get_session),
 ) -> LlmCheckOut:
     """Probe the given (or stored) LLM endpoint, bounded to ~10 seconds."""
-    row = _get_row(session, current_user)
-    config = _load_config(row)
-    settings = get_settings()
+    default_base_url, default_api_key, default_model = resolve_user_llm_config(
+        session, current_user
+    )
 
-    base_url = payload.base_url or config.get("base_url") or settings.llm_base_url
-    model = payload.model or config.get("model") or settings.llm_model
-    if payload.api_key is None:
-        api_key = config.get("api_key") or settings.llm_api_key
-    else:
-        api_key = payload.api_key
+    base_url = payload.base_url or default_base_url
+    model = payload.model or default_model
+    api_key = default_api_key if payload.api_key is None else payload.api_key
 
     ok, message = await check_connectivity(base_url, api_key, model)
     return LlmCheckOut(ok=ok, message=message)

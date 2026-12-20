@@ -1,4 +1,5 @@
 fastapi
+python-multipart
 uvicorn[standard]
 pydantic-settings
 email-validator
@@ -9,6 +10,7 @@ bcrypt
 cryptography
 httpx
 python-docx
+pdfplumber
 playwright
 pytest
 pytest-asyncio
