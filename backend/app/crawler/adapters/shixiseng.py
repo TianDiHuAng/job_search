@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from typing import Any
 from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 from uuid import uuid4
 
@@ -32,7 +33,14 @@ _NEUTRAL_URL = f"{_ORIGIN}/"
 # Positive, logged-in-only markers. A blank/new context is first moved to a
 # neutral Shixiseng page and only reports READY when one of these is present;
 # the URL alone is never sufficient evidence of a session.
-_AUTH_MARKERS = (".user-info .user-name", ".user-name", ".header-user-info")
+_AUTH_MARKERS = (
+    ".user-info .user-name",
+    ".user-name",
+    ".header-user-info",
+    ".user-info .nickname",
+    ".intern-user .user-name",
+    ".user-bar .user-name",
+)
 _ALLOWED_HOSTS = frozenset({"www.shixiseng.com", "shixiseng.com"})
 _MAX_TEXT = 200
 _MAX_JD = 12000
@@ -40,6 +48,73 @@ _MAX_TAGS = 30
 _MAX_TAG = 80
 _MAX_RAW_TEXT = 2000
 MAX_CARDS_PER_PAGE = 100
+
+# Additive fallback selectors. Each tuple is tried in order and the first
+# candidate that yields data wins, so the primary selector keeps exact
+# behaviour while plausible markup variants still parse. Ordering matters:
+# the original single selector is always first.
+_CARD_SELECTORS = (
+    ".intern-card",
+    ".intern-list-item",
+    ".job-card",
+    "li.intern-card",
+)
+_TITLE_SELECTORS = (
+    ".intern-title",
+    ".job-title",
+    ".intern-name",
+)
+_COMPANY_SELECTORS = (
+    ".intern-company",
+    ".company-name",
+    ".intern-company-name",
+)
+_CITY_SELECTORS = (
+    ".intern-city",
+    ".job-city",
+    ".intern-area",
+)
+_SALARY_SELECTORS = (
+    ".intern-salary",
+    ".job-salary",
+    ".salary",
+    ".intern-salary-text",
+)
+_LINK_SELECTORS = (
+    ".intern-link",
+    ".intern-card-link",
+    ".intern-title a",
+    "a",
+)
+_EXPERIENCE_SELECTORS = (
+    ".intern-qualifications",
+    ".job-qualifications",
+    ".intern-require",
+    ".intern-requirements",
+)
+_DEGREE_SELECTORS = (
+    ".intern-qualifications",
+    ".job-qualifications",
+    ".intern-require",
+    ".intern-requirements",
+)
+_JD_SELECTORS = (
+    ".intern-description",
+    ".job-description",
+    ".intern-desc",
+    ".job-desc",
+)
+_TAG_SELECTORS = (
+    ".intern-tags",
+    ".job-tags",
+    ".intern-tag-list",
+    ".tag-list",
+)
+_COMPANY_INFO_SELECTORS = (
+    ".company-info",
+    ".company-intro",
+    ".company-detail",
+)
 _JOB_ID = re.compile(r"/intern/([^/?#]+)", re.IGNORECASE)
 _SALARY = re.compile(
     r"(?P<low>\d+(?:\.\d+)?)\s*(?P<low_unit>[kKwW千万]?)\s*[-~—至到]\s*"
@@ -113,7 +188,7 @@ class ShixisengAdapter:
         page_num = max(1, int(checkpoint.page or 1))
         try:
             await ctx.goto(self._search_url(params, page_num))
-            elements = await ctx.query_all(".intern-card")
+            elements = await _first_cards(ctx, _CARD_SELECTORS)
             if len(elements) > MAX_CARDS_PER_PAGE:
                 raise AdapterError(
                     "SHIXISENG_RESULT_LIMIT",
@@ -121,11 +196,9 @@ class ShixisengAdapter:
                 )
             jobs: list[JobCard] = []
             for element in elements:
-                title = _clean(await ctx.text(".intern-title", element), _MAX_TEXT)
-                company = _clean(await ctx.text(".intern-company", element), _MAX_TEXT)
-                url_value = await ctx.attribute(".intern-link", "href", element)
-                if not url_value:
-                    url_value = await ctx.attribute("a", "href", element)
+                title = await _first_text(ctx, _TITLE_SELECTORS, _MAX_TEXT, element)
+                company = await _first_text(ctx, _COMPANY_SELECTORS, _MAX_TEXT, element)
+                url_value = await _first_attribute(ctx, _LINK_SELECTORS, "href", element)
                 if not title or not company or not url_value:
                     raise AdapterError(
                         "SHIXISENG_SELECTOR_MISSING",
@@ -143,10 +216,12 @@ class ShixisengAdapter:
                         url=url,
                         title=title,
                         company=company,
-                        city=_clean(await ctx.text(".intern-city", element), _MAX_TEXT)
+                        city=await _first_text(
+                            ctx, _CITY_SELECTORS, _MAX_TEXT, element
+                        )
                         or None,
-                        salary_text=_clean(
-                            await ctx.text(".intern-salary", element), _MAX_TEXT
+                        salary_text=await _first_text(
+                            ctx, _SALARY_SELECTORS, _MAX_TEXT, element
                         )
                         or None,
                         raw={"site": self.site_id, "page": page_num},
@@ -174,17 +249,20 @@ class ShixisengAdapter:
                     "Shixiseng page is missing required job fields.",
                 )
             await ctx.goto(url)
-            qualifications = _clean(
-                await ctx.text(".intern-qualifications"), _MAX_TEXT
+            experience_source = await _first_text(
+                ctx, _EXPERIENCE_SELECTORS, _MAX_TEXT
             )
-            jd = _clean(await ctx.text(".intern-description"), _MAX_JD) or None
-            tag_text = _clean(await ctx.text(".intern-tags"), _MAX_TEXT)
+            degree_source = await _first_text(ctx, _DEGREE_SELECTORS, _MAX_TEXT)
+            jd = await _first_text(ctx, _JD_SELECTORS, _MAX_JD) or None
+            tag_text = await _first_text(ctx, _TAG_SELECTORS, _MAX_TEXT)
             tags = _split_tags(tag_text)
-            company_info = _clean(await ctx.text(".company-info"), _MAX_RAW_TEXT)
+            company_info = await _first_text(
+                ctx, _COMPANY_INFO_SELECTORS, _MAX_RAW_TEXT
+            )
             return JobDetail(
                 url=url,
-                experience_text=_experience_text(qualifications),
-                degree_text=_degree_text(qualifications),
+                experience_text=_experience_text(experience_source),
+                degree_text=_degree_text(degree_source),
                 jd=jd,
                 tags=tags,
                 raw={"company_info": company_info} if company_info else {},
@@ -255,6 +333,45 @@ def _clean(value: object, limit: int) -> str:
     if value is None:
         return ""
     return " ".join(str(value).split())[:limit]
+
+
+async def _first_text(
+    ctx: BrowserContext,
+    selectors: tuple[str, ...],
+    limit: int,
+    within: Any = None,
+) -> str:
+    """Return the first non-empty, bounded text across candidate selectors."""
+    for selector in selectors:
+        text = _clean(await ctx.text(selector, within), limit)
+        if text:
+            return text
+    return ""
+
+
+async def _first_attribute(
+    ctx: BrowserContext,
+    selectors: tuple[str, ...],
+    name: str,
+    within: Any = None,
+) -> str | None:
+    """Return the first non-empty attribute value across candidate selectors."""
+    for selector in selectors:
+        value = await ctx.attribute(selector, name, within)
+        if value:
+            return str(value)
+    return None
+
+
+async def _first_cards(
+    ctx: BrowserContext, selectors: tuple[str, ...]
+) -> list[Any]:
+    """Return the first non-empty card list across candidate container selectors."""
+    for selector in selectors:
+        elements = await ctx.query_all(selector)
+        if elements:
+            return list(elements)
+    return []
 
 
 def _canonical_url(value: str) -> str:
