@@ -36,7 +36,13 @@ SITE_REGISTRY: dict[str, SiteMeta] = {
         display_name="Boss直聘",
         login_url="https://www.zhipin.com/web/user/?ka=header-login",
         allowed_hosts=frozenset({"www.zhipin.com", "zhipin.com"}),
-        auth_markers=(".user-nav .nav-figure", ".user-nav .figure", ".user-info"),
+        auth_markers=(
+            ".user-nav .nav-figure",
+            ".user-nav .figure",
+            ".user-info",
+            ".user-nav .user-name",
+            ".user-nav .dropdown-text",
+        ),
         login_path="/web/user",
     ),
     SiteId.LEIPIN.value: SiteMeta(
@@ -44,7 +50,14 @@ SITE_REGISTRY: dict[str, SiteMeta] = {
         # Actual human login page, kept in sync with the LiepinAdapter constant.
         login_url="https://www.liepin.com/login",
         allowed_hosts=frozenset({"www.liepin.com", "liepin.com"}),
-        auth_markers=(".user-info .user-name", ".user-name", ".header-user-info"),
+        auth_markers=(
+            ".user-info .user-name",
+            ".user-name",
+            ".header-user-info",
+            ".user-info .name",
+            ".header-user .user-name",
+            ".nav-user .user-name",
+        ),
         login_path="/login",
     ),
     SiteId.SHIXISENG.value: SiteMeta(
@@ -52,7 +65,14 @@ SITE_REGISTRY: dict[str, SiteMeta] = {
         # Actual human login page, kept in sync with the ShixisengAdapter constant.
         login_url="https://www.shixiseng.com/user/login",
         allowed_hosts=frozenset({"www.shixiseng.com", "shixiseng.com"}),
-        auth_markers=(".user-info .user-name", ".user-name", ".header-user-info"),
+        auth_markers=(
+            ".user-info .user-name",
+            ".user-name",
+            ".header-user-info",
+            ".user-info .nickname",
+            ".intern-user .user-name",
+            ".user-bar .user-name",
+        ),
         login_path="/user/login",
     ),
 }
