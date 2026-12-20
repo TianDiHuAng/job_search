@@ -1,18 +1,19 @@
-fastapi
-python-multipart
-uvicorn[standard]
-pydantic-settings
-email-validator
-sqlmodel
-alembic
-PyJWT
-bcrypt
-cryptography
-httpx
-python-docx
-pdfplumber
-lxml
+fastapi==0.168.1
+python-multipart==0.0.36
+uvicorn[standard]==0.58.0
+pydantic-settings==2.16.4
+email-validator==2.4.0
+sqlmodel==0.0.51
+alembic==1.20.1
+PyJWT==2.15.1
+bcrypt==5.1.0
+cryptography==51.0.1
+httpx==0.29.0
+python-docx==1.2.0
+pdfplumber==0.11.11
+lxml==6.2.1
 # PDF export uses the API's local browser; site sessions use the headed browser service.
-playwright
-pytest
-pytest-asyncio
+playwright==1.66.0
+# Test-only dependencies (kept here so a single file installs everything).
+pytest==9.2.0
+pytest-asyncio==1.5.0
