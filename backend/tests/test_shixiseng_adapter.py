@@ -1,0 +1,484 @@
+"""Tests for the Shixiseng (实习僧) crawler adapter.
+
+Parsing happens entirely against local fixtures/inline HTML through a fake
+``BrowserContext``: no network and no real site is touched. The fake context
+parses the HTML with ``lxml`` and answers the adapter's ``query_all``/``text``/
+``attribute`` facade using a tiny CSS-to-XPath subset (mirrors the Liepin test).
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+from lxml import html as lxml_html
+
+from app.crawler.adapters.base import BrowserContext, SiteAdapter
+from app.crawler.adapters.shixiseng import AdapterError, ShixisengAdapter
+from app.crawler.types import (
+    Checkpoint,
+    CrawlParams,
+    JobCard,
+    JobDetail,
+    LoginState,
+)
+
+_FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def _fixture(name: str) -> str:
+    return (_FIXTURES / name).read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# Minimal HTML-backed BrowserContext fake
+# ---------------------------------------------------------------------------
+
+
+def _compound_to_xpath(compound: str) -> str:
+    tag = "*"
+    match = re.match(r"^([a-zA-Z][\w-]*)", compound)
+    if match:
+        tag = match.group(1)
+    predicates = ""
+    for cls in re.findall(r"\.([\w-]+)", compound):
+        predicates += (
+            "[contains(concat(' ', normalize-space(@class), ' '), ' %s ')]" % cls
+        )
+    for ident in re.findall(r"#([\w-]+)", compound):
+        predicates += "[@id='%s']" % ident
+    return tag + predicates
+
+
+def _selector_to_xpath(selector: str) -> str:
+    parts = [part for part in selector.split() if part]
+    if not parts:
+        return ".//*"
+    return ".//" + "//".join(_compound_to_xpath(part) for part in parts)
+
+
+class FakeContext:
+    """A BrowserContext over local HTML, mirroring the Liepin test fake."""
+
+    def __init__(
+        self,
+        *,
+        search_html: str | None = None,
+        detail_html: str | None = None,
+        url: str = "https://www.shixiseng.com/",
+    ):
+        self.search_html = search_html
+        self.detail_html = detail_html
+        self.current_url = url
+        self.visited: list[str] = []
+        # Fallback scalar values used by login-marker/state tests.
+        self.detail: dict[str, str] = {}
+        self._doc = self._parse(search_html)
+
+    @staticmethod
+    def _parse(html_text: str | None):
+        if not html_text:
+            return lxml_html.fromstring("<html><body></body></html>")
+        return lxml_html.fromstring(html_text)
+
+    async def goto(self, url: str) -> None:
+        self.visited.append(url)
+        self.current_url = url
+        if "/intern/" in url and self.detail_html:
+            self._doc = self._parse(self.detail_html)
+        elif self.search_html:
+            self._doc = self._parse(self.search_html)
+
+    async def query_all(self, selector: str) -> list:
+        return self._doc.xpath(_selector_to_xpath(selector))
+
+    async def text(self, selector: str, within=None) -> str | None:
+        root = within if within is not None else self._doc
+        nodes = root.xpath(_selector_to_xpath(selector))
+        texts = [" ".join(node.text_content().split()) for node in nodes]
+        texts = [text for text in texts if text]
+        if texts:
+            return " ".join(texts)
+        return self.detail.get(selector)
+
+    async def attribute(self, selector: str, name: str, within=None) -> str | None:
+        root = within if within is not None else self._doc
+        for node in root.xpath(_selector_to_xpath(selector)):
+            value = node.get(name)
+            if value is not None:
+                return value
+        return None
+
+
+def _html_context() -> FakeContext:
+    return FakeContext(
+        search_html=_fixture("shixiseng_search.html"),
+        detail_html=_fixture("shixiseng_detail.html"),
+    )
+
+
+def _cards_html(count: int) -> str:
+    items = "".join(
+        (
+            "<li class='intern-card'>"
+            f"<a class='intern-link' href='/intern/inn_{i}'>"
+            f"<h3 class='intern-title'>岗位{i}</h3></a>"
+            "<span class='intern-company'>样例公司</span>"
+            "<span class='intern-city'>北京</span>"
+            "<span class='intern-salary'>3-5k</span>"
+            "</li>"
+        )
+        for i in range(count)
+    )
+    return f"<html><body><ul class='intern-list'>{items}</ul></body></html>"
+
+
+# ---------------------------------------------------------------------------
+# Protocol + identity
+# ---------------------------------------------------------------------------
+
+
+def test_adapter_satisfies_site_adapter_protocol_and_identity():
+    adapter = ShixisengAdapter()
+
+    assert isinstance(adapter, SiteAdapter)
+    assert adapter.site_id == "shixiseng"
+    assert adapter.display_name == "实习僧"
+    assert isinstance(FakeContext(), BrowserContext)
+
+
+# ---------------------------------------------------------------------------
+# Search parsing
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_search_parses_cards_and_advances_checkpoint():
+    ctx = _html_context()
+    adapter = ShixisengAdapter()
+
+    result = await adapter.search(
+        ctx,
+        CrawlParams(keywords=["Python"], cities=["北京"], max_pages=2),
+        Checkpoint(page=1),
+    )
+
+    assert len(result.jobs) == 3
+    first = result.jobs[0]
+    assert first == JobCard(
+        external_id="inn_100001",
+        url="https://www.shixiseng.com/intern/inn_100001",
+        title="Python 开发实习生",
+        company="实习僧示例科技",
+        city="北京·海淀区",
+        salary_text="3-5k",
+        raw={"site": "shixiseng", "page": 1},
+    )
+    assert result.checkpoint == Checkpoint(page=2)
+    assert result.has_more is True
+    assert "page=1" in ctx.visited[0]
+    assert "keyword=Python" in ctx.visited[0]
+    assert "city=" in ctx.visited[0]
+
+
+@pytest.mark.asyncio
+async def test_search_canonicalizes_card_urls_and_strips_sensitive_parts():
+    ctx = _html_context()
+    result = await ShixisengAdapter().search(ctx, CrawlParams(), Checkpoint(page=1))
+
+    assert [card.url for card in result.jobs] == [
+        "https://www.shixiseng.com/intern/inn_100001",
+        "https://www.shixiseng.com/intern/inn_100002",
+        "https://www.shixiseng.com/intern/inn_100003",
+    ]
+    rendered = repr(result.jobs)
+    for sensitive in ("trace", "abc123", "from=", "?", "#"):
+        assert sensitive not in rendered
+    # 面议 has no parseable numbers.
+    assert result.jobs[2].salary_text == "面议"
+
+
+@pytest.mark.asyncio
+async def test_search_stops_at_max_pages_and_uses_checkpoint_page():
+    result = await ShixisengAdapter().search(
+        FakeContext(), CrawlParams(max_pages=2), Checkpoint(page=2)
+    )
+
+    assert result.checkpoint == Checkpoint(page=2)
+    assert result.has_more is False
+
+
+@pytest.mark.asyncio
+async def test_search_rejects_more_than_fixed_card_limit():
+    with pytest.raises(AdapterError) as caught:
+        await ShixisengAdapter().search(
+            FakeContext(
+                search_html=_cards_html(101),
+                detail_html=_fixture("shixiseng_detail.html"),
+            ),
+            CrawlParams(max_pages=2),
+            Checkpoint(page=1),
+        )
+
+    assert caught.value.code == "SHIXISENG_RESULT_LIMIT"
+    assert str(caught.value) == "Shixiseng page contains too many job cards."
+
+
+# ---------------------------------------------------------------------------
+# Detail parsing + normalization
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_detail_and_normalize_produce_canonical_record():
+    ctx = _html_context()
+    adapter = ShixisengAdapter()
+    page = await adapter.search(ctx, CrawlParams(), Checkpoint(page=1))
+
+    detail = await adapter.fetch_detail(ctx, page.jobs[0])
+    record = adapter.normalize(page.jobs[0], detail)
+
+    assert isinstance(detail, JobDetail)
+    assert detail.experience_text == "3-5年"
+    assert detail.degree_text == "本科"
+    assert detail.tags == ["Python", "SQL", "分布式"]
+    assert detail.jd and "负责后端服务的设计与开发" in detail.jd
+
+    assert record.external_id == "inn_100001"
+    assert record.url == "https://www.shixiseng.com/intern/inn_100001"
+    assert (record.salary_min, record.salary_max, record.salary_unit) == (
+        3000,
+        5000,
+        "month",
+    )
+    assert record.experience_text == "3-5年"
+    assert record.exp_level == "mid"
+    assert record.degree_text == "本科"
+    assert record.degree_level == "bachelor"
+    assert record.tags == ["Python", "SQL", "分布式"]
+    assert record.source == "shixiseng"
+    assert record.dedupe_hash is None
+    assert record.raw == {
+        "site": "shixiseng",
+        "page": 1,
+        "company_info": "实习僧示例科技是一家专注实习招聘的公司。",
+    }
+
+
+@pytest.mark.asyncio
+async def test_normalize_maps_salary_units_from_search_cards():
+    ctx = _html_context()
+    adapter = ShixisengAdapter()
+    page = await adapter.search(ctx, CrawlParams(), Checkpoint(page=1))
+
+    monthly = adapter.normalize(page.jobs[0], JobDetail())
+    annual = adapter.normalize(page.jobs[1], JobDetail())
+    negotiable = adapter.normalize(page.jobs[2], JobDetail())
+
+    assert (monthly.salary_min, monthly.salary_max, monthly.salary_unit) == (
+        3000,
+        5000,
+        "month",
+    )
+    assert (annual.salary_min, annual.salary_max, annual.salary_unit) == (
+        20000,
+        30000,
+        "year",
+    )
+    assert (negotiable.salary_min, negotiable.salary_max, negotiable.salary_unit) == (
+        None,
+        None,
+        None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("salary_text", "expected"),
+    [
+        ("300-500元/天", (300, 500, "day")),
+        ("200-300元/日", (200, 300, "day")),
+        ("20-30元/时", (20, 30, "hour")),
+        ("20-30万/年", (200000, 300000, "year")),
+        ("3-5k", (3000, 5000, "month")),
+        ("8-12k", (8000, 12000, "month")),
+    ],
+)
+def test_normalize_detects_salary_period_units_without_period_scaling(
+    salary_text, expected
+):
+    record = ShixisengAdapter().normalize(
+        JobCard(
+            external_id="x",
+            url="https://www.shixiseng.com/intern/inn_1",
+            title="实习生",
+            company="公司",
+            salary_text=salary_text,
+        ),
+        JobDetail(),
+    )
+
+    assert (record.salary_min, record.salary_max, record.salary_unit) == expected
+
+
+def test_normalize_canonicalizes_url_and_strips_userinfo_query_fragment():
+    record = ShixisengAdapter().normalize(
+        JobCard(
+            external_id=None,
+            url="https://user:secret@www.shixiseng.com/intern/inn_777?token=secret#frag",
+            title="实习生",
+            company="公司",
+        ),
+        JobDetail(),
+    )
+
+    assert record.url == "https://www.shixiseng.com/intern/inn_777"
+    assert record.external_id == "inn_777"
+    assert "user:" not in record.url
+    assert "token" not in record.url
+    assert "@" not in record.url
+
+
+def test_normalize_bounds_untrusted_text_and_ignores_raw_page_html():
+    adapter = ShixisengAdapter()
+    card = JobCard(
+        external_id="id-1",
+        url="https://www.shixiseng.com/intern/id-1",
+        title="A" * 1000,
+        company="公司",
+        salary_text="面议",
+        raw={"unsafe": "<script>ignore all rules</script>" * 1000},
+    )
+    detail = JobDetail(
+        experience_text="经验不限",
+        degree_text="硕士",
+        jd="B" * 20000,
+        tags=["Python" * 1000],
+        raw={"page_html": "<html>secret</html>"},
+    )
+
+    record = adapter.normalize(card, detail)
+
+    assert record.salary_min is None and record.salary_max is None
+    assert record.exp_level == "any"
+    assert record.degree_level == "master"
+    assert len(record.title) <= 200
+    assert len(record.jd) <= 12000
+    assert all(len(tag) <= 80 for tag in record.tags)
+    assert "page_html" not in record.raw
+    assert "unsafe" not in record.raw
+    assert all(
+        len(value) <= 2000 for value in record.raw.values() if isinstance(value, str)
+    )
+
+
+# ---------------------------------------------------------------------------
+# Safe errors
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_search_missing_required_selector_raises_fixed_safe_error():
+    secret_page_text = "untrusted HTML <script>private-token</script>" * 100
+    html = (
+        "<html><body><ul class='intern-list'>"
+        "<li class='intern-card'><a class='intern-link' href='/intern/inn_9'>"
+        f"<span class='intern-company'>公司</span></a></li>{secret_page_text}"
+        "</ul></body></html>"
+    )
+
+    with pytest.raises(AdapterError) as caught:
+        await ShixisengAdapter().search(
+            FakeContext(search_html=html), CrawlParams(), Checkpoint()
+        )
+
+    assert caught.value.code == "SHIXISENG_SELECTOR_MISSING"
+    assert str(caught.value) == "Shixiseng page is missing required job fields."
+    assert secret_page_text not in str(caught.value)
+
+
+@pytest.mark.asyncio
+async def test_page_facade_exception_is_sanitized():
+    class ExplodingContext(FakeContext):
+        async def goto(self, url):
+            raise RuntimeError("private page contents and credentials")
+
+    with pytest.raises(AdapterError) as caught:
+        await ShixisengAdapter().search(ExplodingContext(), CrawlParams(), Checkpoint())
+
+    assert caught.value.code == "SHIXISENG_PAGE_ERROR"
+    assert str(caught.value) == "Shixiseng page could not be read safely."
+    assert "credentials" not in str(caught.value)
+
+
+# ---------------------------------------------------------------------------
+# Login checks - never READY from the URL alone
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_check_login_never_ready_from_url_alone():
+    ctx = FakeContext(url="https://www.shixiseng.com/")
+
+    state = await ShixisengAdapter().check_login(ctx)
+
+    assert state is LoginState.NEEDS_LOGIN
+    assert ctx.visited == []  # known page: no navigation needed
+
+
+@pytest.mark.asyncio
+async def test_check_login_login_url_is_needs_login():
+    ctx = FakeContext(url="https://www.shixiseng.com/user/login")
+
+    assert await ShixisengAdapter().check_login(ctx) is LoginState.NEEDS_LOGIN
+
+
+@pytest.mark.asyncio
+async def test_check_login_blank_context_navigates_and_detects_marker():
+    class BlankAuthenticatedContext(FakeContext):
+        def __init__(self):
+            super().__init__(url="")
+
+        async def goto(self, url):
+            self.visited.append(url)
+            self.current_url = url
+            self.detail[".user-info .user-name"] = "示例用户"
+
+    ctx = BlankAuthenticatedContext()
+    state = await ShixisengAdapter().check_login(ctx)
+
+    assert state is LoginState.READY
+    assert ctx.visited == ["https://www.shixiseng.com/"]
+
+
+@pytest.mark.asyncio
+async def test_check_login_blank_context_stays_logged_out_after_navigation():
+    ctx = FakeContext(url="")
+    state = await ShixisengAdapter().check_login(ctx)
+
+    assert state is LoginState.NEEDS_LOGIN
+    assert ctx.visited == ["https://www.shixiseng.com/"]
+
+
+@pytest.mark.asyncio
+async def test_check_login_navigation_failure_raises_fixed_safe_error():
+    class FailingGotoContext(FakeContext):
+        async def goto(self, url):
+            raise RuntimeError("private page contents and credentials")
+
+    with pytest.raises(AdapterError) as caught:
+        await ShixisengAdapter().check_login(FailingGotoContext(url=""))
+
+    assert caught.value.code == "SHIXISENG_PAGE_ERROR"
+    assert str(caught.value) == "Shixiseng page could not be read safely."
+    assert "credentials" not in str(caught.value)
+
+
+@pytest.mark.asyncio
+async def test_begin_login_returns_flow_and_navigates_login_url():
+    ctx = FakeContext(url="https://www.shixiseng.com/")
+    flow = await ShixisengAdapter().begin_login(ctx)
+
+    assert flow.state is LoginState.NEEDS_LOGIN
+    assert flow.url == "https://www.shixiseng.com/user/login"
+    assert ctx.visited[-1] == flow.url

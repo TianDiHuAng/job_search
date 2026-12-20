@@ -19,6 +19,9 @@ services:
       # ("web") as the local machine and refuses the connection. This
       # deliberately overrides WEB_BASE_URL from .env.
       WEB_BASE_URL: http://web.internal:8080
+      BROWSER_SERVICE_URL: http://browser:8765
+      # Shared with worker + browser for authenticated internal login/context RPC.
+      BROWSER_WORKER_TOKEN: ${BROWSER_WORKER_TOKEN:-}
     volumes:
       # SQLite database and any runtime files persist on the host.
       - ./data:/app/data
@@ -37,6 +40,71 @@ services:
       timeout: 5s
       retries: 6
       start_period: 30s
+    depends_on:
+      browser:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Browser profiles are isolated by user/site and persist independently from
+  # the API container. Chromium runs headed under Xvfb in this service.
+  browser:
+    build:
+      context: .
+      dockerfile: browser/Dockerfile
+    image: jobpilot-browser:local
+    env_file:
+      - .env
+    environment:
+      BROWSER_PROFILE_ROOT: /app/browser-profiles
+      # Shared with api + worker for authenticated internal RPC.
+      BROWSER_WORKER_TOKEN: ${BROWSER_WORKER_TOKEN:-}
+      # Optional VNC password for the manual human-in-the-loop login display.
+      BROWSER_VNC_PASSWORD: ${BROWSER_VNC_PASSWORD:-}
+    volumes:
+      # The browser service resolves ready sessions from the same database as
+      # the API/worker; storage references never cross the worker RPC boundary.
+      - ./data:/app/data
+      - browser-profiles:/app/browser-profiles
+    ports:
+      # Expose the headed Xvfb display over VNC on the host loopback only, so an
+      # operator can sign in to Boss manually. Never publish this beyond
+      # 127.0.0.1; the app does not ask for or store the site password.
+      - "127.0.0.1:${BROWSER_VNC_PORT:-5900}:5900"
+    expose:
+      - "8765"
+    healthcheck:
+      # Readiness launches and retains a private headed Chromium probe, so
+      # dependents wait for Xvfb and Chromium rather than only HTTP liveness.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8765/health').status == 200 else 1)"
+      interval: 30s
+      timeout: 15s
+      retries: 6
+      start_period: 30s
+    restart: unless-stopped
+
+  # The worker entrypoint is intentionally engine-injected; Task 4 supplies
+  # the DB-backed loop while keeping it independently deployable.
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    image: jobpilot-api:local
+    env_file:
+      - .env
+    environment:
+      BROWSER_SERVICE_URL: http://browser:8765
+      # Shared with api + browser for authenticated internal RPC.
+      BROWSER_WORKER_TOKEN: ${BROWSER_WORKER_TOKEN:-}
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      browser:
+        condition: service_healthy
+    command: ["python", "-m", "app.worker"]
     restart: unless-stopped
 
   web:
@@ -82,3 +150,6 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+
+volumes:
+  browser-profiles:

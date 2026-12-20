@@ -40,3 +40,10 @@ export interface ResumeListItem {
   is_default: boolean;
   updated_at: string;
 }
+
+/** Validated preview returned by `POST /api/resume-parser/parse`. */
+export interface ResumeParseResult {
+  name: string;
+  data: ResumeData;
+  warnings: string[];
+}

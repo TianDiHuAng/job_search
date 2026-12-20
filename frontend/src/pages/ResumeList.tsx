@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 
 import api from "../api/client";
 import { useAuth } from "../auth/AuthContext";
-import type { Resume, ResumeListItem } from "../types/resume";
+import type { Resume, ResumeListItem, ResumeParseResult } from "../types/resume";
 
 function formatUpdatedAt(value: string): string {
   const parsed = new Date(value);
@@ -21,6 +21,28 @@ export default function ResumeList() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [parsing, setParsing] = useState(false);
+  const [preview, setPreview] = useState<ResumeParseResult | null>(null);
+  const [proposedName, setProposedName] = useState("");
+
+  function getRequestErrorMessage(reason: unknown, fallback: string): string {
+    if (
+      typeof reason === "object" &&
+      reason !== null &&
+      "response" in reason &&
+      typeof reason.response === "object" &&
+      reason.response !== null &&
+      "data" in reason.response &&
+      typeof reason.response.data === "object" &&
+      reason.response.data !== null &&
+      "detail" in reason.response.data &&
+      typeof reason.response.data.detail === "string"
+    ) {
+      return reason.response.data.detail;
+    }
+    return fallback;
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -55,6 +77,50 @@ export default function ResumeList() {
     }
   }
 
+  async function handleParse() {
+    if (!selectedFile) return;
+    setParsing(true);
+    setError(null);
+    const formData = new FormData();
+    formData.append("file", selectedFile);
+    try {
+      const { data } = await api.post<ResumeParseResult>(
+        "/resume-parser/parse",
+        formData,
+        { headers: { "Content-Type": "multipart/form-data" } },
+      );
+      setPreview(data);
+      setProposedName(data.name);
+    } catch (reason) {
+      setError(getRequestErrorMessage(reason, "简历解析失败，请检查文件后重试。"));
+    } finally {
+      setParsing(false);
+    }
+  }
+
+  async function handleConfirmImport() {
+    if (!preview || !proposedName.trim()) return;
+    setCreating(true);
+    setError(null);
+    try {
+      const { data } = await api.post<Resume>("/resumes", {
+        name: proposedName.trim(),
+        data: preview.data,
+      });
+      navigate(`/resumes/${data.id}`);
+    } catch {
+      setError("创建简历失败，请重试。");
+      setCreating(false);
+    }
+  }
+
+  function handleCancelImport() {
+    setPreview(null);
+    setSelectedFile(null);
+    setProposedName("");
+    setError(null);
+  }
+
   return (
     <div className="min-h-screen bg-slate-100">
       <header className="border-b border-slate-200 bg-white">
@@ -62,6 +128,18 @@ export default function ResumeList() {
           <span className="text-lg font-semibold text-slate-900">JobPilot</span>
           <div className="flex items-center gap-4 text-sm text-slate-600">
             <span>{user?.email}</span>
+            <Link
+              to="/jobs"
+              className="rounded-md border border-slate-300 px-3 py-1.5 text-slate-700 hover:bg-slate-50"
+            >
+              岗位池
+            </Link>
+            <Link
+              to="/applications"
+              className="rounded-md border border-slate-300 px-3 py-1.5 text-slate-700 hover:bg-slate-50"
+            >
+              投递看板
+            </Link>
             <Link
               to="/settings"
               className="rounded-md border border-slate-300 px-3 py-1.5 text-slate-700 hover:bg-slate-50"
@@ -93,6 +171,97 @@ export default function ResumeList() {
             {creating ? "新建中…" : "新建简历"}
           </button>
         </div>
+
+        <section className="mb-6 rounded-xl border border-slate-200 bg-white p-5">
+          <h2 className="font-medium text-slate-900">上传简历解析</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            支持 PDF、DOCX、MD、TXT，文件最大 10 MiB。
+          </p>
+          {!preview ? (
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <input
+                aria-label="选择简历文件"
+                type="file"
+                accept=".pdf,.docx,.md,.txt"
+                disabled={parsing}
+                onChange={(event) => {
+                  setSelectedFile(event.target.files?.[0] ?? null);
+                  setError(null);
+                }}
+                className="block max-w-full text-sm text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-sm file:font-medium file:text-slate-700 hover:file:bg-slate-200"
+              />
+              <button
+                type="button"
+                onClick={handleParse}
+                disabled={!selectedFile || parsing}
+                className="rounded-md bg-indigo-700 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-600 disabled:opacity-60"
+              >
+                {parsing ? "解析中…" : "开始解析"}
+              </button>
+            </div>
+          ) : (
+            <div className="mt-4 space-y-4">
+              <div>
+                <label htmlFor="import-resume-name" className="block text-sm font-medium text-slate-700">
+                  建议简历名称
+                </label>
+                <input
+                  id="import-resume-name"
+                  aria-label="简历名称"
+                  placeholder="简历名称"
+                  value={proposedName}
+                  onChange={(event) => setProposedName(event.target.value)}
+                  className="mt-1 w-full max-w-md rounded-md border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="rounded-lg bg-slate-50 p-4 text-sm text-slate-700">
+                <h3 className="font-medium text-slate-900">识别结果预览</h3>
+                <dl className="mt-2 grid gap-x-6 gap-y-1 sm:grid-cols-2">
+                  <div><dt className="inline text-slate-500">姓名：</dt><dd className="inline">{preview.data.basics.name || "未识别"}</dd></div>
+                  <div><dt className="inline text-slate-500">求职意向：</dt><dd className="inline">{preview.data.basics.headline || "未识别"}</dd></div>
+                  <div><dt className="inline text-slate-500">邮箱：</dt><dd className="inline">{preview.data.basics.email || "未识别"}</dd></div>
+                  <div><dt className="inline text-slate-500">电话：</dt><dd className="inline">{preview.data.basics.phone || "未识别"}</dd></div>
+                  <div><dt className="inline text-slate-500">所在地：</dt><dd className="inline">{preview.data.basics.location || "未识别"}</dd></div>
+                </dl>
+                <p className="mt-3 text-slate-600">{preview.data.summary || "未识别个人简介"}</p>
+                <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-slate-600">
+                  <li>工作经历：{preview.data.work.length}</li>
+                  <li>教育经历：{preview.data.education.length}</li>
+                  <li>项目：{preview.data.projects.length}</li>
+                  <li>技能：{preview.data.skills.length}</li>
+                  <li>奖项：{preview.data.awards.length}</li>
+                  <li>语言：{preview.data.languages.length}</li>
+                </ul>
+              </div>
+              {preview.warnings.length > 0 ? (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                  <p className="font-medium">解析提示（不影响创建）</p>
+                  <ul className="mt-1 list-disc pl-5">
+                    {preview.warnings.map((warning, index) => <li key={`${warning}-${index}`}>{warning}</li>)}
+                  </ul>
+                </div>
+              ) : null}
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={handleConfirmImport}
+                  disabled={creating || !proposedName.trim()}
+                  className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-60"
+                >
+                  {creating ? "创建中…" : "确认创建"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCancelImport}
+                  disabled={creating}
+                  className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                >
+                  取消
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
 
         {error ? (
           <p role="alert" className="mb-4 text-sm text-red-600">
