@@ -21,6 +21,7 @@ import { ThemeProvider } from "./theme/ThemeContext";
 import ThemeSwitcher from "./theme/ThemeSwitcher";
 import { ToastProvider } from "./ui/Toast";
 import MobileTabBar from "./ui/MobileTabBar";
+import KeyboardShortcuts from "./ui/KeyboardShortcuts";
 import "./index.css";
 
 const root = document.getElementById("root");
@@ -37,6 +38,7 @@ ReactDOM.createRoot(root).render(
             <App />
           </AuthProvider>
           <CommandPalette />
+          <KeyboardShortcuts />
           <MobileTabBar />
         </BrowserRouter>
         <CursorGlow />

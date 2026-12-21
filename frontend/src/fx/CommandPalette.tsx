@@ -5,6 +5,7 @@ import api from "../api/client";
 import { useTheme } from "../theme/ThemeContext";
 import { THEMES } from "../theme/theme";
 import Icon, { type IconName } from "../ui/Icon";
+import { SHORTCUT_HELP_EVENT } from "../ui/KeyboardShortcuts";
 import { useToast } from "../ui/Toast";
 
 interface Command {
@@ -53,6 +54,17 @@ export default function CommandPalette() {
             push("创建简历失败，请稍后重试", "error");
             navigate("/");
           }
+        },
+      },
+      {
+        id: "shortcuts",
+        label: "键盘快捷键",
+        hint: "帮助",
+        keywords: "help shortcut 快捷键 帮助 键盘",
+        icon: "command",
+        run: () => {
+          setOpen(false);
+          window.dispatchEvent(new Event(SHORTCUT_HELP_EVENT));
         },
       },
     ];
