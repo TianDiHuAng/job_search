@@ -8,10 +8,11 @@ import Parallax from "../fx/Parallax";
 import ShaderBackdrop from "../fx/ShaderBackdrop";
 import Reveal from "../fx/Reveal";
 import TiltCard from "../fx/TiltCard";
+import { useTheme } from "../theme/ThemeContext";
 
 const capabilities = ["简历解析", "多站点抓取", "智能匹配", "定制简历", "招呼语生成", "投递看板", "复盘追踪"];
 
-function PreviewCluster() {
+function PreviewCluster({ theme }: { theme: string }) {
   return (
     <Parallax className="mx-auto mt-10 hidden w-full max-w-xl md:block" aria-hidden strength={0.5}>
       <div className="grid grid-cols-12 items-stretch gap-3">
@@ -24,7 +25,7 @@ function PreviewCluster() {
               <span className="jp-chip">真实界面</span>
             </div>
             <img
-              src="/product/jobs.jpg"
+              src={`/product/${theme}-jobs.jpg`}
               alt="岗位目录：筛选、匹配分与岗位条目"
               className="aspect-[16/10] w-full object-cover object-top"
               loading="lazy"
@@ -41,7 +42,7 @@ function PreviewCluster() {
               <span className="jp-chip">真实界面</span>
             </div>
             <img
-              src="/product/board.jpg"
+              src={`/product/${theme}-board.jpg`}
               alt="投递看板：按状态分列的申请卡片"
               className="aspect-[4/3] w-full object-cover object-left-top"
               loading="lazy"
@@ -55,6 +56,7 @@ function PreviewCluster() {
 
 export default function Login() {
   const { user, login } = useAuth();
+  const { theme } = useTheme();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -119,7 +121,7 @@ export default function Login() {
             </Reveal>
 
             <Reveal delay={200}>
-              <PreviewCluster />
+              <PreviewCluster theme={theme} />
             </Reveal>
           </section>
 
