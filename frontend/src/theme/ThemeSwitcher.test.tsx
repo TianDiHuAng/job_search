@@ -28,11 +28,11 @@ function themeButton(id: string): HTMLButtonElement {
 }
 
 describe("ThemeSwitcher", () => {
-  it("renders all four theme options", () => {
+  it("renders all five theme options", () => {
     renderSwitcher();
 
-    expect(screen.getAllByRole("button")).toHaveLength(4);
-    for (const id of ["aurora", "editorial", "brutal", "neon"]) {
+    expect(screen.getAllByRole("button")).toHaveLength(5);
+    for (const id of ["aurora", "editorial", "brutal", "neon", "chrome"]) {
       expect(document.querySelector(`[data-theme-option="${id}"]`)).not.toBeNull();
     }
   });
