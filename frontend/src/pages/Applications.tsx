@@ -13,7 +13,7 @@
  * `dangerouslySetInnerHTML` — and no token is ever placed in a URL.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { type DragEvent, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import {
@@ -95,6 +95,10 @@ export default function Applications() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
+  // The application currently being dragged (HTML5 DnD), and the column it is
+  // hovering over so we can highlight it as a valid drop target.
+  const [draggedId, setDraggedId] = useState<number | null>(null);
+  const [dragOverStatus, setDragOverStatus] = useState<string | null>(null);
   const [notesDraft, setNotesDraft] = useState<Record<number, string>>({});
   const [prepareResults, setPrepareResults] = useState<
     Record<number, ApplicationPrepareResult>
@@ -127,6 +131,93 @@ export default function Applications() {
       push("状态已更新", "success");
       await load();
     } catch {
+      setActionError(STATUS_ERROR);
+      push(STATUS_ERROR, "error");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function handleDragStart(
+    application: Application,
+    event: DragEvent<HTMLElement>,
+  ) {
+    setDraggedId(application.id);
+    setDragOverStatus(null);
+    const dt = event.dataTransfer;
+    if (dt) {
+      dt.setData("text/plain", String(application.id));
+      dt.effectAllowed = "move";
+    }
+  }
+
+  function handleDragEnd() {
+    setDraggedId(null);
+    setDragOverStatus(null);
+  }
+
+  function handleDragOver(status: string, event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+    setDragOverStatus(status);
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLElement>) {
+    // Ignore dragleave bubbling from child nodes so the highlight stays stable.
+    const next = event.relatedTarget as Node | null;
+    if (next && event.currentTarget.contains(next)) return;
+    setDragOverStatus(null);
+  }
+
+  function handleDropOnColumn(status: string, event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    // Prefer the id tracked in state; fall back to the transfer payload (which
+    // also covers synthetic drops that don't go through dragStart state).
+    const rawId = event.dataTransfer?.getData("text/plain") ?? "";
+    const fallbackId = rawId ? Number(rawId) : NaN;
+    const id = draggedId ?? (Number.isNaN(fallbackId) ? null : fallbackId);
+    setDraggedId(null);
+    setDragOverStatus(null);
+    if (id == null) return;
+    const application = board.find((item) => item.id === id);
+    if (!application) return;
+    void handleDrop(application, status);
+  }
+
+  /**
+   * Drop handler for a card onto a column. Optimistically moves the card so the
+   * board reacts immediately (no refetch/flash), then PATCHes the status. On
+   * failure it reverts the optimistic move and surfaces the existing
+   * `STATUS_ERROR`; the select-based `handleStatusChange` remains the
+   * accessible/touch fallback and still refreshes via `load`.
+   */
+  async function handleDrop(application: Application, nextStatus: string) {
+    if (nextStatus === application.status) return;
+    const previousStatus = application.status;
+    setBusyId(application.id);
+    setActionError(null);
+    setItems((prev) =>
+      prev
+        ? prev.map((item) =>
+            item.id === application.id
+              ? { ...item, status: nextStatus }
+              : item,
+          )
+        : prev,
+    );
+    try {
+      await updateApplication(application.id, { status: nextStatus });
+      push("状态已更新", "success");
+    } catch {
+      setItems((prev) =>
+        prev
+          ? prev.map((item) =>
+              item.id === application.id
+                ? { ...item, status: previousStatus }
+                : item,
+            )
+          : prev,
+      );
       setActionError(STATUS_ERROR);
       push(STATUS_ERROR, "error");
     } finally {
@@ -217,6 +308,9 @@ export default function Applications() {
               <p className="mt-3 max-w-xl text-sm text-muted sm:text-base">
                 按状态查看并管理你的投递进度。
               </p>
+              <p className="mt-2 text-xs text-muted sm:text-sm">
+                拖动卡片可改状态
+              </p>
             </div>
           </Reveal>
         </section>
@@ -273,7 +367,15 @@ export default function Applications() {
                 >
                 <section
                   data-testid={`column-${column.status}`}
-                  className="flex h-full w-full flex-col overflow-hidden rounded-2xl border border-hairline jp-inset shadow-card backdrop-blur-xl"
+                  aria-label={`${column.label}列`}
+                  onDragOver={(event) => handleDragOver(column.status, event)}
+                  onDragLeave={handleDragLeave}
+                  onDrop={(event) => handleDropOnColumn(column.status, event)}
+                  className={`flex h-full w-full flex-col overflow-hidden rounded-2xl border shadow-card backdrop-blur-xl transition-shadow jp-inset ${
+                    dragOverStatus === column.status
+                      ? "border-primary ring-2 ring-primary/50"
+                      : "border-hairline"
+                  }`}
                 >
                   <div className="jp-col-rule" aria-hidden />
                   <h2 className="border-b border-hairline px-4 py-3">
@@ -313,7 +415,16 @@ export default function Applications() {
                           <TiltCard key={application.id} max={3}>
                           <article
                             data-testid={`card-${application.id}`}
-                            className="jp-card jp-card-hover space-y-2.5 p-3.5 text-sm text-fg"
+                            draggable
+                            onDragStart={(event) =>
+                              handleDragStart(application, event)
+                            }
+                            onDragEnd={handleDragEnd}
+                            className={`jp-card jp-card-hover space-y-2.5 p-3.5 text-sm text-fg ${
+                              draggedId === application.id
+                                ? "cursor-grabbing opacity-60 outline outline-2 outline-dashed outline-primary/60"
+                                : "cursor-grab"
+                            }`}
                           >
                             <div>
                               <p className="font-display font-bold leading-snug text-fg">

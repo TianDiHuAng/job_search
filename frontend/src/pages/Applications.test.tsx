@@ -184,6 +184,79 @@ test("moves an application to a new status and refetches the board", async () =>
   expect(byTestId("column-saved")!.textContent).not.toContain("Python Engineer");
 });
 
+/** Minimal HTML5 DataTransfer stub for jsdom, which doesn't implement it. */
+function dataTransferStub() {
+  const store: Record<string, string> = {};
+  return {
+    effectAllowed: "",
+    dropEffect: "",
+    setData(format: string, value: string) {
+      store[format] = value;
+    },
+    getData(format: string) {
+      return store[format] ?? "";
+    },
+  };
+}
+
+test("moves a card between columns via drag and drop with an optimistic update", async () => {
+  const apps = [makeApplication({ id: 1, status: "saved" })];
+  serveApplications(apps);
+  mocks.patch.mockResolvedValue({ data: apps[0] });
+
+  await renderPage();
+  expect(byTestId("column-saved")!.textContent).toContain("Python Engineer");
+
+  const dataTransfer = dataTransferStub();
+  await act(async () => {
+    fireEvent.dragStart(byTestId("card-1")!, { dataTransfer });
+    fireEvent.dragOver(byTestId("column-applied")!, { dataTransfer });
+    fireEvent.drop(byTestId("column-applied")!, { dataTransfer });
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(mocks.patch).toHaveBeenCalledWith("/applications/1", {
+    status: "applied",
+  });
+  // Optimistic move: the card is in the new column immediately.
+  expect(byTestId("column-applied")!.textContent).toContain("Python Engineer");
+  expect(byTestId("column-saved")!.textContent).not.toContain(
+    "Python Engineer",
+  );
+  // No forced reload/flash after a successful drop.
+  const getCalls = mocks.get.mock.calls.filter(([url]) => url === "/applications");
+  expect(getCalls.length).toBe(1);
+});
+
+test("reverts a dragged card to its previous column when the update fails", async () => {
+  serveApplications([makeApplication({ id: 1, status: "saved" })]);
+  mocks.patch.mockRejectedValue({
+    response: { status: 422, data: { detail: "Invalid application status." } },
+  });
+
+  await renderPage();
+
+  const dataTransfer = dataTransferStub();
+  await act(async () => {
+    fireEvent.dragStart(byTestId("card-1")!, { dataTransfer });
+    fireEvent.dragOver(byTestId("column-applied")!, { dataTransfer });
+    fireEvent.drop(byTestId("column-applied")!, { dataTransfer });
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(mocks.patch).toHaveBeenCalledWith("/applications/1", {
+    status: "applied",
+  });
+  expect(container.textContent).toContain("状态更新失败，请稍后重试。");
+  expect(byTestId("column-saved")!.textContent).toContain("Python Engineer");
+  expect(byTestId("column-applied")!.textContent).not.toContain(
+    "Python Engineer",
+  );
+  expect(container.querySelector("img")).toBeNull();
+});
+
 test("edits notes and persists them via PATCH", async () => {
   let apps = [makeApplication({ id: 1, status: "saved", notes: "" })];
   mocks.get.mockImplementation(async (url: string) =>
