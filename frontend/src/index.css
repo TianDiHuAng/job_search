@@ -144,6 +144,35 @@
     color-scheme: dark;
   }
 
+  [data-theme="crt"] {
+    --c-bg: 4 8 6; --c-surface: 8 16 11; --c-fg: 198 255 202;
+    --c-muted: 120 170 128; --c-faint: 78 118 86; --c-hairline: 34 70 44;
+    --c-primary: 124 255 154; --c-primary2: 34 197 94; --c-contrast: 4 8 6;
+    --c-accent: 150 255 170; --c-success: 124 255 154; --c-warning: 234 179 8; --c-danger: 248 113 113;
+    --r-sm: .1rem; --r-md: .25rem; --r-lg: .45rem; --border-width: 1px; --card-blur: 8px;
+    --shadow-card: 0 0 0 1px rgba(124,255,154,.06), 0 20px 60px -34px rgba(124,255,154,.18);
+    --shadow-lift: 0 0 0 1px rgba(124,255,154,.16), 0 30px 80px -36px rgba(124,255,154,.3);
+    --grad: linear-gradient(90deg,#7CFF9A,#22C55E); --grad-text: linear-gradient(90deg,#D9FFE3,#7CFF9A);
+    --primary-glow: 0 0 24px -4px rgba(124,255,154,.55);
+    --aura: repeating-linear-gradient(0deg, rgba(124,255,154,.05) 0 1px, transparent 1px 4px), radial-gradient(55% 45% at 50% 40%, rgba(34,197,94,.18), transparent 70%);
+    --bg-size: auto, auto; --bg-anim: none; --grain: .08;
+    --hero-bg: radial-gradient(60% 60% at 50% 20%, rgba(34,197,94,.22), transparent 65%), linear-gradient(160deg,#040806,#07140C);
+    --hero-grid: rgba(124,255,154,.10);
+    --card-bg: rgba(8,26,15,.55); --card-hover: rgba(10,34,19,.72);
+    --input-bg: rgba(124,255,154,.04); --topbar-bg: rgba(3,8,5,.86);
+    --chip-bg: rgba(124,255,154,.06); --seg-bg: rgba(124,255,154,.04); --seg-active: rgba(124,255,154,.14);
+    --empty-bg: rgba(124,255,154,.02); --kpi-bg: rgba(124,255,154,.05);
+    --border: rgba(124,255,154,.18); --border-strong: rgba(124,255,154,.28);
+    --b-strong-bg: rgba(124,255,154,.16); --b-strong-fg: 198 255 202; --b-strong-ring: rgba(124,255,154,.32);
+    --b-good-bg: rgba(34,197,94,.14); --b-good-fg: 187 247 208; --b-good-ring: rgba(34,197,94,.3);
+    --b-fair-bg: rgba(234,179,8,.14); --b-fair-fg: 253 224 71; --b-fair-ring: rgba(234,179,8,.3);
+    --b-weak-bg: rgba(255,255,255,.05); --b-weak-fg: 148 163 184; --b-weak-ring: rgba(255,255,255,.1);
+    --font-display: "JetBrains Mono", ui-monospace, monospace;
+    --font-body: "Manrope", "Segoe UI", system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, monospace;
+    color-scheme: dark;
+  }
+
   html { -webkit-text-size-adjust: 100%; background: rgb(var(--c-bg)); }
   body {
     min-height: 100vh;
@@ -534,6 +563,7 @@
   transition: opacity .3s ease;
 }
 [data-theme="chrome"] .jp-scanlines { opacity: .5; }
+[data-theme="crt"] .jp-scanlines { opacity: .4; }
 
 .jp-skeleton {
   position: relative;

@@ -32,14 +32,14 @@ function themeButton(id: string): HTMLButtonElement {
 }
 
 describe("ThemeSwitcher", () => {
-  it("opens to reveal all five theme options", () => {
+  it("opens to reveal all six theme options", () => {
     renderSwitcher();
     expect(screen.queryAllByRole("button")).toHaveLength(1);
 
     openSwitcher();
 
-    expect(screen.getAllByRole("button")).toHaveLength(6); // 5 themes + close
-    for (const id of ["aurora", "editorial", "brutal", "neon", "chrome"]) {
+    expect(screen.getAllByRole("button")).toHaveLength(7); // 6 themes + close
+    for (const id of ["aurora", "editorial", "brutal", "neon", "chrome", "crt"]) {
       expect(document.querySelector(`[data-theme-option="${id}"]`)).not.toBeNull();
     }
   });

@@ -11,7 +11,7 @@ export default function ThemePicker() {
         界面主题
       </h2>
       <p className="jp-muted mt-1.5">选择你偏好的视觉风格，切换会立即生效并记住。</p>
-      <div role="group" aria-label="界面主题" className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
+      <div role="group" aria-label="界面主题" className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
         {THEMES.map((option) => {
           const active = option.id === theme;
           return (
