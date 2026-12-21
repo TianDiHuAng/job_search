@@ -377,6 +377,7 @@ function ScoreRing({
           strokeDasharray={circumference}
           strokeDashoffset={offset}
         />
+        <circle cx="18" cy="18" r="2.2" style={{ fill: color, opacity: 0.55 }} />
       </svg>
     </span>
   );
