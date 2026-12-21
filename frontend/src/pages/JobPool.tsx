@@ -1124,15 +1124,15 @@ export default function JobPool() {
         </div>
       </header>
 
-      <main className="jp-shell space-y-6 py-8 sm:py-10">
-        <section className="relative overflow-hidden pb-1">
+      <main className="jp-shell space-y-6 py-10 sm:space-y-8 sm:py-14">
+        <section className="relative overflow-hidden">
           <span className="jp-bg-word" aria-hidden>
             JOBS
           </span>
           <Reveal>
             <div className="relative z-10">
               <p className="jp-eyebrow">JOB POOL</p>
-              <h1 className="mt-3 font-display text-4xl font-bold tracking-tight text-fg sm:text-5xl lg:text-6xl">
+              <h1 className="mt-3 font-display text-3xl font-bold tracking-tight text-fg sm:text-4xl lg:text-5xl">
                 岗位池
               </h1>
               <p className="mt-3 max-w-xl text-sm text-muted sm:text-base">
@@ -1159,7 +1159,7 @@ export default function JobPool() {
 
         <div className="xl:grid xl:grid-cols-[minmax(0,10rem)_minmax(0,1fr)] xl:items-start xl:gap-10">
           <SectionRail />
-          <div className="min-w-0 space-y-6">
+          <div className="min-w-0 space-y-6 sm:space-y-8">
         {error ? (
           <p role="alert" className="rounded-2xl border border-danger/30 bg-danger/10 p-3.5 text-sm font-medium text-danger">
             {error}
@@ -1199,7 +1199,7 @@ export default function JobPool() {
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="font-display text-lg font-bold tracking-tight text-fg">站点会话</h2>
+              <h2 className="jp-section-title">站点会话</h2>
               <p className="mt-1 text-sm text-muted">
                 {siteLabel}：{sessionStatusLabel}
                 {selectedSession?.last_error ? `（${selectedSession.last_error}）` : ""}
@@ -1237,7 +1237,7 @@ export default function JobPool() {
 
         <Reveal delay={160}>
           <section id="preferences" className="jp-card scroll-mt-24 p-5 sm:p-6">
-          <h2 className="font-display text-lg font-bold tracking-tight text-fg">搜索与偏好</h2>
+          <h2 className="jp-section-title">搜索与偏好</h2>
           <form className="mt-5 grid gap-4 sm:grid-cols-2" onSubmit={handleSavePreferences}>
             <label className="block">
               <span className="jp-label">目标职位（逗号分隔）</span>
@@ -1363,7 +1363,7 @@ export default function JobPool() {
           <section id="progress" className="jp-card scroll-mt-24 p-5 sm:p-6" data-testid="task-panel">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <h2 className="font-display text-lg font-bold tracking-tight text-fg">任务进度</h2>
+                <h2 className="jp-section-title">任务进度</h2>
                 <p className="mt-1 text-sm text-muted">
                   状态：{TASK_STATUS_LABELS[task.status]}
                   {streaming ? " · 实时更新中" : ""}
@@ -1425,7 +1425,7 @@ export default function JobPool() {
         <Reveal delay={240}>
         <section id="jobs" className="scroll-mt-24">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="font-display text-xl font-bold tracking-tight text-fg">岗位列表</h2>
+            <h2 className="jp-section-title">岗位列表</h2>
             <div className="flex flex-wrap items-center gap-3">
               <label className="flex items-center gap-2 rounded-xl border border-hairline jp-inset px-3 py-2 text-sm text-fg">
                 <input
@@ -1441,7 +1441,7 @@ export default function JobPool() {
                 type="button"
                 onClick={() => void handleBatchMatch()}
                 disabled={batchBusy || !jobsPage || jobsPage.items.length === 0}
-                className="jp-btn jp-btn-primary jp-btn-sm"
+                className="jp-btn jp-btn-ghost jp-btn-sm"
               >
                 <Icon name="sparkles" size={15} />
                 {batchBusy ? "批量匹配中…" : "批量匹配"}
@@ -1450,7 +1450,7 @@ export default function JobPool() {
             </div>
           </div>
 
-          <form className="mt-4 grid gap-3 sm:grid-cols-5" onSubmit={handleFilterSubmit}>
+          <form className="mt-4 grid gap-4 sm:grid-cols-5" onSubmit={handleFilterSubmit}>
             <select
               aria-label="岗位站点"
               value={filterSite}

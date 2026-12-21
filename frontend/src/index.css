@@ -201,7 +201,7 @@
     opacity: var(--grain);
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   }
-  h1, h2, h3, h4 { font-family: var(--font-display); letter-spacing: -.02em; color: rgb(var(--c-fg)); }
+  h1, h2, h3, h4 { font-family: var(--font-display); letter-spacing: -.015em; color: rgb(var(--c-fg)); }
   ::selection { background: rgb(var(--c-primary) / .25); color: rgb(var(--c-fg)); }
   * { scrollbar-width: thin; scrollbar-color: rgb(var(--c-hairline)) transparent; }
   *::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -230,7 +230,7 @@
   /* Inner strips / tinted rows nested inside a card or page section. */
   .jp-inset { background: var(--empty-bg); border-radius: var(--r-sm); }
 
-  .jp-btn { @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold transition active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none; border-radius: var(--r-md); }
+  .jp-btn { @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 text-[13px] font-semibold tracking-[.01em] transition active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none; border-radius: var(--r-md); }
   .jp-btn:focus-visible { box-shadow: 0 0 0 4px rgb(var(--c-primary) / .25); }
   .jp-btn-primary { background: var(--grad); color: rgb(var(--c-contrast)); box-shadow: var(--primary-glow); }
   .jp-btn-primary:hover { filter: brightness(1.08); }
@@ -257,7 +257,7 @@
   .jp-textarea { resize: vertical; }
   .jp-input::placeholder, .jp-textarea::placeholder { color: rgb(var(--c-faint)); }
   .jp-input:focus, .jp-textarea:focus { border-color: rgb(var(--c-primary) / .7); box-shadow: 0 0 0 4px rgb(var(--c-primary) / .15); }
-  .jp-label { @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide; color: rgb(var(--c-muted)); }
+  .jp-label { display: block; margin-bottom: .375rem; font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: rgb(var(--c-muted)); }
 
   .jp-badge { @apply inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset; }
   .jp-badge-strong { background: var(--b-strong-bg); color: rgb(var(--b-strong-fg)); --tw-ring-color: var(--b-strong-ring); }
@@ -265,9 +265,9 @@
   .jp-badge-fair { background: var(--b-fair-bg); color: rgb(var(--b-fair-fg)); --tw-ring-color: var(--b-fair-ring); }
   .jp-badge-weak { background: var(--b-weak-bg); color: rgb(var(--b-weak-fg)); --tw-ring-color: var(--b-weak-ring); }
 
-  .jp-chip { @apply inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-medium ring-1 ring-inset; background: var(--chip-bg); color: rgb(var(--c-fg)); --tw-ring-color: var(--border); }
-  .jp-eyebrow { @apply text-xs font-semibold uppercase tracking-[.22em]; color: rgb(var(--c-primary)); }
-  .jp-section-title { font-family: var(--font-display); font-size: 1.25rem; font-weight: 700; letter-spacing: -.02em; color: rgb(var(--c-fg)); }
+  .jp-chip { @apply inline-flex items-center rounded-lg px-2.5 py-1 text-[11px] font-medium tracking-[.01em] ring-1 ring-inset; background: var(--chip-bg); color: rgb(var(--c-fg)); --tw-ring-color: var(--border); }
+  .jp-eyebrow { font-size: 11px; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; color: rgb(var(--c-primary)); }
+  .jp-section-title { font-family: var(--font-display); font-size: 1.15rem; font-weight: 600; letter-spacing: -.015em; color: rgb(var(--c-fg)); }
   .jp-muted { @apply text-sm; color: rgb(var(--c-muted)); }
   .jp-empty { @apply flex flex-col items-center justify-center p-10 text-center text-sm; border: var(--border-width) dashed var(--border-strong); border-radius: var(--r-lg); background: var(--empty-bg); color: rgb(var(--c-muted)); }
 
@@ -568,8 +568,8 @@
   mix-blend-mode: overlay;
   transition: opacity .3s ease;
 }
-[data-theme="chrome"] .jp-scanlines { opacity: .5; }
-[data-theme="crt"] .jp-scanlines { opacity: .4; }
+[data-theme="chrome"] .jp-scanlines { opacity: .38; }
+[data-theme="crt"] .jp-scanlines { opacity: .26; }
 
 .jp-skeleton {
   position: relative;
@@ -647,7 +647,7 @@
   [data-theme="brutal"] .jp-btn-primary:hover { background: #D7FF3F; color: #0A0A0A; box-shadow: 4px 4px 0 #0A0A0A; }
   [data-theme="brutal"] .jp-badge { border-radius: 2px; text-transform: uppercase; letter-spacing: .08em; }
   [data-theme="brutal"] .jp-chip { border-radius: 0; border: 1px solid #0A0A0A; background: #FFFFFF; color: #0A0A0A; }
-  [data-theme="brutal"] .jp-eyebrow { display: inline-block; padding: .15rem .45rem; color: #0A0A0A; background: #D7FF3F; }
+  [data-theme="brutal"] .jp-eyebrow { display: inline; padding: 0 .15rem; color: #0A0A0A; background: linear-gradient(transparent 60%, #D7FF3F 60%); }
   [data-theme="brutal"] .jp-giant { line-height: .98; letter-spacing: -.025em; }
 
   /* Neon: restrained glow, mono labels */
@@ -659,8 +659,6 @@
   [data-theme="chrome"] .jp-card { box-shadow: inset 0 1px 0 rgba(255,255,255,.12), var(--shadow-card); }
   [data-theme="chrome"] .jp-card-hover:hover { border-color: rgba(226,232,240,.32); }
   [data-theme="chrome"] h1,
-  [data-theme="chrome"] h2,
-  [data-theme="chrome"] .jp-section-title,
   [data-theme="chrome"] .jp-giant {
     background: var(--grad-text);
     -webkit-background-clip: text;
@@ -683,10 +681,10 @@
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
-    opacity: .22;
+    opacity: .16;
   }
   [data-theme="crt"] .jp-bg-word { font-family: var(--font-mono); color: rgba(251,191,36,.08); }
-  [data-theme="neon"] .jp-scanlines { opacity: .12; }
+  [data-theme="neon"] .jp-scanlines { opacity: .06; }
   [data-theme="editorial"] body::after { mix-blend-mode: multiply; opacity: calc(var(--grain) * 1.6); }
 }
 

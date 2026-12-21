@@ -272,12 +272,12 @@ export default function ResumeEditor() {
             <h1 className="mt-2 break-words font-display text-3xl font-bold tracking-tight text-fg sm:text-4xl lg:text-5xl">
               {resume.name}
             </h1>
-            <p className="mt-2 text-sm text-muted">预览使用所选模板，随右侧编辑实时更新。</p>
+            <p className="mt-2 max-w-xl text-sm text-muted sm:text-base">预览使用所选模板，随右侧编辑实时更新。</p>
           </div>
         </Reveal>
       </section>
 
-      <main className="jp-shell grid max-w-6xl gap-6 py-8 lg:grid-cols-3">
+      <main className="jp-shell grid max-w-6xl gap-4 py-10 sm:gap-6 sm:py-14 lg:grid-cols-3">
         <Reveal delay={80} className="lg:col-span-2">
           {status === "conflict" ? (
             <div
@@ -312,7 +312,7 @@ export default function ResumeEditor() {
 
         <aside className="lg:col-span-1">
           <Reveal delay={140} className="h-full">
-          <div className="jp-card p-5 lg:sticky lg:top-6">
+          <div className="jp-card p-5 sm:p-6 lg:sticky lg:top-6">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-base font-bold tracking-tight text-fg">预览</h2>
               <span className="text-xs text-muted">实时</span>

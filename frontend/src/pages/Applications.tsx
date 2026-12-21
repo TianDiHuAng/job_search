@@ -203,15 +203,15 @@ export default function Applications() {
         </div>
       </header>
 
-      <main className="jp-shell max-w-7xl space-y-4 py-8 sm:py-10">
-        <section className="relative overflow-hidden pb-1">
+      <main className="jp-shell max-w-7xl space-y-6 py-10 sm:space-y-8 sm:py-14">
+        <section className="relative overflow-hidden">
           <span className="jp-bg-word" aria-hidden>
             BOARD
           </span>
           <Reveal>
             <div className="relative z-10">
               <p className="jp-eyebrow">APPLICATION BOARD</p>
-              <h1 className="mt-3 font-display text-4xl font-bold tracking-tight text-fg sm:text-5xl lg:text-6xl">
+              <h1 className="mt-3 font-display text-3xl font-bold tracking-tight text-fg sm:text-4xl lg:text-5xl">
                 投递看板
               </h1>
               <p className="mt-3 max-w-xl text-sm text-muted sm:text-base">

@@ -168,8 +168,8 @@ export default function ResumeList() {
         </div>
       </header>
 
-      <main className="jp-shell py-8 sm:py-10">
-        <section className="relative overflow-hidden pb-2">
+      <main className="jp-shell space-y-6 py-10 sm:space-y-8 sm:py-14">
+        <section className="relative overflow-hidden">
           <span className="jp-bg-word" aria-hidden>
             RESUMES
           </span>
@@ -177,7 +177,7 @@ export default function ResumeList() {
             <div className="relative z-10 flex flex-wrap items-end justify-between gap-4">
               <div>
                 <p className="jp-eyebrow">RESUME LIBRARY</p>
-                <h1 className="mt-3 font-display text-4xl font-bold tracking-tight text-fg sm:text-5xl lg:text-6xl">
+                <h1 className="mt-3 font-display text-3xl font-bold tracking-tight text-fg sm:text-4xl lg:text-5xl">
                   我的简历
                 </h1>
                 <p className="mt-3 max-w-xl text-sm text-muted sm:text-base">
@@ -198,7 +198,7 @@ export default function ResumeList() {
         </section>
 
         <Reveal delay={80}>
-          <div className="relative z-10 mt-5 border-y py-3" style={{ borderColor: "var(--border)" }}>
+          <div className="relative z-10 border-y py-3" style={{ borderColor: "var(--border)" }}>
             <Marquee duration={34}>
               {CAPABILITY_RAIL.map((item) => (
                 <span key={item} className="flex items-center gap-8">
@@ -213,10 +213,10 @@ export default function ResumeList() {
         </Reveal>
 
         <Reveal delay={140}>
-          <section className="jp-card mt-7 p-5 sm:p-6">
+          <section className="jp-card p-5 sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <h2 className="font-display text-lg font-bold tracking-tight text-fg">
+                <h2 className="jp-section-title">
                   上传简历解析
                 </h2>
                 <p className="mt-1 text-sm text-muted">
@@ -253,10 +253,7 @@ export default function ResumeList() {
             ) : (
               <div className="mt-4 space-y-4">
                 <div>
-                  <label
-                    htmlFor="import-resume-name"
-                    className="block text-sm font-medium text-fg"
-                  >
+                  <label htmlFor="import-resume-name" className="jp-label">
                     建议简历名称
                   </label>
                   <input
@@ -319,23 +316,23 @@ export default function ResumeList() {
         </Reveal>
 
         {error ? (
-          <p role="alert" className="mt-4 text-sm font-medium text-danger">
+          <p role="alert" className="text-sm font-medium text-danger">
             {error}
           </p>
         ) : null}
 
         {loading ? (
-          <div className="mt-6 space-y-2" aria-busy="true" aria-label="简历加载中">
+          <div className="space-y-2" aria-busy="true" aria-label="简历加载中">
             {[0, 1].map((key) => (
               <Skeleton key={key} className="h-20 w-full" />
             ))}
           </div>
         ) : items === null ? null : items.length === 0 ? (
-          <div className="jp-empty mt-6">
+          <div className="jp-empty">
             还没有简历，点击“新建简历”开始创建。
           </div>
         ) : (
-          <ul className="mt-6">
+          <ul>
             {items.map((item, index) => (
               <li key={item.id} className="border-t border-hairline first:border-t-0">
                 <Reveal delay={Math.min(index * 40, 240)}>

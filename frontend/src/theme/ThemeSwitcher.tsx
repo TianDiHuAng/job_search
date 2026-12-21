@@ -18,7 +18,7 @@ export default function ThemeSwitcher() {
               type="button"
               aria-label="关闭主题切换"
               onClick={() => setOpen(false)}
-              className="grid h-5 w-5 place-items-center rounded-md text-xs transition hover:bg-white/10"
+              className="grid h-5 w-5 place-items-center rounded-md text-xs transition hover:bg-fg/10"
               style={{ color: "rgb(var(--c-muted))" }}
             >
               ×

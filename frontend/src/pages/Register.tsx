@@ -54,8 +54,8 @@ const iconProps = {
 function TrustPanel() {
   return (
     <TiltCard className="jp-float mt-9 max-w-md" max={4}>
-      <div className="jp-card jp-shine p-5">
-        <p className="jp-eyebrow text-[11px]">JOBPILOT 能力</p>
+      <div className="jp-card p-5 sm:p-6">
+        <p className="jp-eyebrow">JOBPILOT 能力</p>
         <ul className="mt-3 space-y-2.5">
           <Feature
             icon={
@@ -209,7 +209,7 @@ export default function Register() {
                       <button
                         type="submit"
                         disabled={submitting}
-                        className="jp-btn jp-btn-primary jp-shine w-full"
+                        className="jp-btn jp-btn-primary w-full"
                       >
                         {submitting ? "注册中…" : "注册"}
                       </button>

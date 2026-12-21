@@ -158,7 +158,7 @@ export default function Login() {
                         />
                       </label>
                       {error ? <p className="text-sm" style={{ color: "rgb(var(--c-danger))" }}>{error}</p> : null}
-                      <button type="submit" disabled={submitting} className="jp-btn jp-btn-primary jp-shine w-full">
+                      <button type="submit" disabled={submitting} className="jp-btn jp-btn-primary w-full">
                         {submitting ? "登录中…" : "登录"}
                       </button>
                     </form>
