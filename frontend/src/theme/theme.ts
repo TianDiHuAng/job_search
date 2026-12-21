@@ -43,9 +43,9 @@ export const THEMES: ThemeOption[] = [
   },
   {
     id: "crt",
-    label: "CRT 终端",
-    hint: "磷光绿 · 扫描线 · 等宽",
-    swatch: ["#0A1F12", "#7CFF9A"],
+    label: "琥珀终端",
+    hint: "琥珀磷光 · 扫描线 · 等宽",
+    swatch: ["#2A1A0C", "#FBBF24"],
   },
 ];
 
@@ -78,7 +78,7 @@ export function applyTheme(theme: ThemeId): void {
       brutal: "#F2EFE6",
       neon: "#05070A",
       chrome: "#05070B",
-      crt: "#040806",
+      crt: "#0A0806",
     };
     meta.setAttribute("content", colors[theme]);
   }
