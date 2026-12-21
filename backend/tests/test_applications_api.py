@@ -25,6 +25,7 @@ used by the rest of the suite (no network, no LLM key configured):
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -331,6 +332,99 @@ def test_notes_patch_does_not_disturb_timeline(client, engine, auth_headers):
 
 
 # ---------------------------------------------------------------------------
+# Follow-up reminder date
+# ---------------------------------------------------------------------------
+
+
+def test_follow_up_set_and_clear_via_patch(client, engine, auth_headers):
+    user_id = _me(client, auth_headers)
+    job_id = _seed_job(engine, user_id)
+    application_id = _create(client, auth_headers, job_id).json()["id"]
+
+    when = "2027-01-15T09:00:00+00:00"
+    set_response = client.patch(
+        f"/api/applications/{application_id}",
+        headers=auth_headers,
+        json={"next_follow_up_at": when},
+    )
+    assert set_response.status_code == 200, set_response.text
+    body = set_response.json()
+    assert body["next_follow_up_at"] is not None
+    assert datetime.fromisoformat(body["next_follow_up_at"]).year == 2027
+    # Setting a reminder is not a status change: no timeline event, status intact.
+    assert body["status"] == "saved"
+    assert body["events"] == []
+    assert _count_events(engine, application_id) == 0
+
+    # An explicit null clears the reminder.
+    cleared = client.patch(
+        f"/api/applications/{application_id}",
+        headers=auth_headers,
+        json={"next_follow_up_at": None},
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["next_follow_up_at"] is None
+    assert cleared.json()["events"] == []
+
+
+def test_follow_up_combined_with_status_and_notes(client, engine, auth_headers):
+    user_id = _me(client, auth_headers)
+    job_id = _seed_job(engine, user_id)
+    application_id = _create(client, auth_headers, job_id).json()["id"]
+
+    when = "2027-02-01T08:30:00+00:00"
+    combined = client.patch(
+        f"/api/applications/{application_id}",
+        headers=auth_headers,
+        json={
+            "status": "preparing",
+            "notes": "prep done",
+            "next_follow_up_at": when,
+        },
+    )
+    assert combined.status_code == 200, combined.text
+    body = combined.json()
+    assert body["status"] == "preparing"
+    assert body["notes"] == "prep done"
+    assert body["next_follow_up_at"] is not None
+    # Only the status move appends an event; the reminder does not.
+    assert [e["sequence"] for e in body["events"]] == [1]
+    assert _count_events(engine, application_id) == 1
+
+
+def test_follow_up_cross_user_is_404(
+    client, engine, auth_headers, other_auth_headers
+):
+    user_id = _me(client, auth_headers)
+    job_id = _seed_job(engine, user_id)
+    application_id = _create(client, auth_headers, job_id).json()["id"]
+
+    response = client.patch(
+        f"/api/applications/{application_id}",
+        headers=other_auth_headers,
+        json={"next_follow_up_at": "2027-01-15T09:00:00+00:00"},
+    )
+    assert response.status_code == 404
+    assert response.json()["detail"] == applications_module._ERR_APPLICATION_NOT_FOUND
+
+
+def test_follow_up_invalid_datetime_is_422(client, engine, auth_headers):
+    user_id = _me(client, auth_headers)
+    job_id = _seed_job(engine, user_id)
+    application_id = _create(client, auth_headers, job_id).json()["id"]
+
+    response = client.patch(
+        f"/api/applications/{application_id}",
+        headers=auth_headers,
+        json={"next_follow_up_at": "not-a-date"},
+    )
+    assert response.status_code == 422
+    # The reminder was not persisted by the rejected request.
+    got = client.get(f"/api/applications/{application_id}", headers=auth_headers)
+    assert got.json()["next_follow_up_at"] is None
+
+
+# ---------------------------------------------------------------------------
 # Listing: filters + pagination + isolation
 # ---------------------------------------------------------------------------
 
@@ -494,6 +588,7 @@ def test_output_allow_list_and_no_raw_fields(client, engine, auth_headers):
         "status",
         "notes",
         "applied_at",
+        "next_follow_up_at",
         "created_at",
         "updated_at",
         "job",

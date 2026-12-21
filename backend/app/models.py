@@ -319,6 +319,7 @@ class Application(Base, table=True):
     status: str = Field(default="saved")
     notes: str = Field(default="", max_length=2000)
     applied_at: datetime | None = Field(default=None)
+    next_follow_up_at: datetime | None = Field(default=None)
     created_at: datetime = Field(default_factory=_utcnow)
     updated_at: datetime = Field(default_factory=_utcnow)
 

@@ -190,6 +190,25 @@ class ApplicationRepository:
         self.session.refresh(row)
         return row
 
+    def update_follow_up(
+        self, user_id: int, application_id: int, when: datetime | None
+    ) -> Application | None:
+        """Set or clear the follow-up reminder date.
+
+        Returns the updated application, or ``None`` if it is absent/cross-user.
+        ``when=None`` clears the reminder. The change is committed in a single
+        transaction and never appends a timeline event, keeping reminders separate
+        from status events.
+        """
+        row = self.get(user_id, application_id)
+        if row is None:
+            return None
+        row.next_follow_up_at = when
+        row.updated_at = datetime.now(timezone.utc)
+        self.session.commit()
+        self.session.refresh(row)
+        return row
+
     def delete(self, user_id: int, application_id: int) -> bool:
         """Delete the caller's application and its events; ``True`` if removed."""
         row = self.get(user_id, application_id)

@@ -529,6 +529,7 @@ def test_prepare_payload_is_an_allow_list(client, engine, auth_headers):
         "status",
         "notes",
         "applied_at",
+        "next_follow_up_at",
         "created_at",
         "updated_at",
         "job",

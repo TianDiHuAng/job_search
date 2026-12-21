@@ -48,6 +48,7 @@ _APPLICATION_OUT_FIELDS = {
     "status",
     "notes",
     "applied_at",
+    "next_follow_up_at",
     "created_at",
     "updated_at",
     "job",

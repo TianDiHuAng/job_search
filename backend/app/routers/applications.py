@@ -73,10 +73,11 @@ class ApplicationCreate(BaseModel):
 
 
 class ApplicationUpdate(BaseModel):
-    """Body for a partial update: a status move and/or a notes edit."""
+    """Body for a partial update: a status move, notes edit and/or follow-up date."""
 
     status: str | None = None
     notes: str | None = Field(default=None, max_length=2000)
+    next_follow_up_at: datetime | None = None
 
 
 class ApplicationPrepare(BaseModel):
@@ -119,6 +120,7 @@ class ApplicationOut(BaseModel):
     status: str
     notes: str
     applied_at: datetime | None = None
+    next_follow_up_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
     job: JobSummary
@@ -242,6 +244,7 @@ def _application_out(
         status=application.status,
         notes=application.notes or "",
         applied_at=application.applied_at,
+        next_follow_up_at=application.next_follow_up_at,
         created_at=application.created_at,
         updated_at=application.updated_at,
         job=JobSummary(
@@ -365,7 +368,7 @@ def update_application(
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ) -> ApplicationOut:
-    """Move status and/or edit notes for one owned application."""
+    """Move status and/or edit notes/follow-up for one owned application."""
     repository = ApplicationRepository(session)
 
     if payload.status is not None:
@@ -390,6 +393,13 @@ def update_application(
     if payload.notes is not None:
         updated = repository.update_notes(
             current_user.id, application_id, payload.notes
+        )
+        if updated is not None:
+            application = updated
+
+    if "next_follow_up_at" in payload.model_fields_set:
+        updated = repository.update_follow_up(
+            current_user.id, application_id, payload.next_follow_up_at
         )
         if updated is not None:
             application = updated
