@@ -540,6 +540,14 @@
 @media (max-width: 640px) {
   /* Keep fixed utility controls from covering page content on phones. */
   body { padding-bottom: 4.75rem; }
+
+  /* Comfortable touch targets (WCAG 2.5.8 / platform guidance). */
+  .jp-btn { min-height: 44px; }
+  .jp-btn-sm { min-height: 40px; padding-left: .75rem; padding-right: .75rem; }
+  .jp-navlink { min-height: 40px; }
+  .jp-seg-item { min-height: 40px; }
+  .jp-input, .jp-textarea, select.jp-input { min-height: 44px; }
+  input[type="checkbox"], input[type="radio"] { width: 1.15rem; height: 1.15rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
