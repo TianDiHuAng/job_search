@@ -61,6 +61,39 @@ const MATERIAL_ERROR_FALLBACK = "生成失败，请稍后重试。";
 const PREPARE_ERROR_FALLBACK = "准备投递失败，请稍后重试。";
 const JOBS_LOAD_ERROR = "岗位列表加载失败，请刷新重试。";
 
+/** localStorage key remembering the last crawl site the user selected. */
+const SITE_STORAGE_KEY = "jobpilot.site";
+
+/** True only for a value that is one of the supported crawl-site ids. */
+function isSupportedSite(value: string | null): value is string {
+  return value !== null && SUPPORTED_SITES.some((option) => option.id === value);
+}
+
+/**
+ * Read the persisted crawl site, falling back to DEFAULT_SITE. Tolerates a
+ * missing localStorage (SSR / tests) and any stored value that is not a known
+ * site id.
+ */
+function readStoredSite(): string {
+  try {
+    if (typeof localStorage === "undefined") return DEFAULT_SITE;
+    const stored = localStorage.getItem(SITE_STORAGE_KEY);
+    return isSupportedSite(stored) ? stored : DEFAULT_SITE;
+  } catch {
+    return DEFAULT_SITE;
+  }
+}
+
+/** Best-effort persist of the selected crawl site; never throws. */
+function persistSite(site: string): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(SITE_STORAGE_KEY, site);
+  } catch {
+    // Storage may be unavailable (private mode, quota); ignore.
+  }
+}
+
 /** Real capability labels reused as a thin editorial marquee rail. */
 const CAPABILITY_RAIL = ["简历解析", "岗位抓取", "智能匹配", "定制素材", "投递看板"];
 
@@ -122,6 +155,73 @@ const SESSION_STATUS_LABELS: Record<string, string> = {
   expired: "已过期",
   error: "异常",
 };
+
+type StepState = "done" | "current" | "pending";
+
+/** Pill tint for one onboarding step state. */
+function stepPillClass(state: StepState): string {
+  if (state === "done") {
+    return "bg-success/10 text-success ring-success/30";
+  }
+  if (state === "current") {
+    return "bg-primary/10 text-primary ring-primary/30";
+  }
+  return "text-muted ring-hairline";
+}
+
+/**
+ * Compact 3-step onboarding stepper for the site/session card: pick a site,
+ * log in, then start crawling. It only reflects state — it never replaces the
+ * existing status text or login button below it.
+ */
+function SessionStepper({ siteLabel, ready }: { siteLabel: string; ready: boolean }) {
+  const steps: { key: number; label: string; state: StepState; detail?: string }[] = [
+    { key: 1, label: "选择站点", state: "done", detail: siteLabel },
+    { key: 2, label: "登录站点", state: ready ? "done" : "current" },
+    { key: 3, label: "开始抓取", state: ready ? "current" : "pending" },
+  ];
+  return (
+    <div className="mt-4">
+      <ol className="flex flex-wrap items-center gap-2" aria-label="上手步骤">
+        {steps.map((step) => (
+          <li key={step.key} className="min-w-0">
+            <span
+              data-testid={`session-step-${step.key}`}
+              data-state={step.state}
+              className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ring-1 ring-inset ${stepPillClass(
+                step.state,
+              )}`}
+            >
+              {step.state === "done" ? (
+                <Icon name="check" size={12} />
+              ) : (
+                <span
+                  aria-hidden
+                  className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border text-[10px] font-semibold ${
+                    step.state === "current"
+                      ? "border-primary/30 bg-primary/15 text-primary"
+                      : "border-hairline text-muted"
+                  }`}
+                >
+                  {step.key}
+                </span>
+              )}
+              <span className="truncate">{step.label}</span>
+              {step.detail ? (
+                <span className="truncate opacity-75">· {step.detail}</span>
+              ) : null}
+            </span>
+          </li>
+        ))}
+      </ol>
+      {!ready ? (
+        <p className="mt-2 text-xs text-muted">
+          登录会在有头浏览器中完成，由你本人操作；不会代填、也不会绕过验证码。
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   queued: "排队中",
@@ -581,7 +681,7 @@ function MaterialsPanel({ jobId, useLlm }: { jobId: number; useLlm: boolean }) {
 export default function JobPool() {
   const navigate = useNavigate();
 
-  const [site, setSite] = useState<string>(DEFAULT_SITE);
+  const [site, setSite] = useState<string>(() => readStoredSite());
   const [sessions, setSessions] = useState<SiteSession[] | null>(null);
   const [loginFlow, setLoginFlow] = useState<LoginFlow | null>(null);
   const [sessionBusy, setSessionBusy] = useState(false);
@@ -927,6 +1027,7 @@ export default function JobPool() {
     // the manual 岗位站点 filter and reloads /jobs for that site.
     setFilterSite(nextSite);
     setSite(nextSite);
+    persistSite(nextSite);
     setLoginFlow(null);
     setError(null);
     setStatusMessage(null);
@@ -984,6 +1085,7 @@ export default function JobPool() {
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const sessionStatusLabel =
     SESSION_STATUS_LABELS[selectedSession?.status ?? "needs_login"] ?? "未知";
+  const sessionReady = selectedSession?.status === "ready";
 
   /** One job entry: a desktop directory row that stacks into a compact card. */
   function renderJobEntry(job: Job, index: number, featured: boolean) {
@@ -1208,6 +1310,8 @@ export default function JobPool() {
               })}
             </div>
           </div>
+
+          <SessionStepper siteLabel={siteLabel} ready={sessionReady} />
 
           <div className="jp-divider" />
 

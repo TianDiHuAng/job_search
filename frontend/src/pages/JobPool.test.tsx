@@ -275,6 +275,12 @@ function LocationProbe() {
 }
 
 beforeEach(() => {
+  // Isolate the persisted-site preference between tests.
+  try {
+    localStorage.clear();
+  } catch {
+    // localStorage may be unavailable; the page tolerates that too.
+  }
   mocks.get.mockReset();
   mocks.post.mockReset();
   mocks.put.mockReset();
@@ -1058,4 +1064,81 @@ test("switching site resets the task panel so it never acts on another site's ta
 
   // Switching to a site with no task clears the old site's task panel.
   expect(container.querySelector('[data-testid="task-panel"]')).toBeNull();
+});
+
+// ---------------------------------------------------------------------------
+// M8 site memory + onboarding stepper
+// ---------------------------------------------------------------------------
+
+test("restores a stored crawl site from localStorage", async () => {
+  localStorage.setItem("jobpilot.site", "liepin");
+  installApi({ sessions: SITE_SESSIONS });
+
+  await renderPage();
+
+  // The restored site is the selected one; its label/status follow suit.
+  const liepinButton = maybeButton("猎聘");
+  expect(liepinButton).toBeTruthy();
+  expect(liepinButton!.getAttribute("aria-pressed")).toBe("true");
+  expect(container.textContent).toContain("猎聘：需要登录");
+  // Stepper step 1 shows the restored site as the chosen site.
+  expect(
+    container.querySelector('[data-testid="session-step-1"]')?.textContent,
+  ).toContain("猎聘");
+});
+
+test("persists the selected crawl site when switching sites", async () => {
+  installApi({ sessions: SITE_SESSIONS });
+
+  await renderPage();
+  expect(localStorage.getItem("jobpilot.site")).toBeNull();
+
+  await act(async () => {
+    maybeButton("猎聘")!.click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(localStorage.getItem("jobpilot.site")).toBe("liepin");
+});
+
+test("stepper marks login done and crawl current when the session is ready", async () => {
+  installApi({
+    sessions: [{ site: "boss", status: "ready", last_error: null, updated_at: null }],
+  });
+
+  await renderPage();
+
+  expect(
+    container.querySelector('[data-testid="session-step-1"]')?.getAttribute("data-state"),
+  ).toBe("done");
+  const step2 = container.querySelector('[data-testid="session-step-2"]');
+  expect(step2).not.toBeNull();
+  expect(step2!.getAttribute("data-state")).toBe("done");
+  expect(
+    container.querySelector('[data-testid="session-step-3"]')?.getAttribute("data-state"),
+  ).toBe("current");
+  // The login explainer is hidden once the session is ready.
+  expect(container.textContent).not.toContain("登录会在有头浏览器中完成");
+});
+
+test("stepper asks the user to log in while the session is not ready", async () => {
+  installApi({
+    sessions: [{ site: "boss", status: "needs_login", last_error: null, updated_at: null }],
+  });
+
+  await renderPage();
+
+  expect(
+    container.querySelector('[data-testid="session-step-2"]')?.getAttribute("data-state"),
+  ).toBe("current");
+  expect(
+    container.querySelector('[data-testid="session-step-3"]')?.getAttribute("data-state"),
+  ).toBe("pending");
+  expect(container.textContent).toContain(
+    "登录会在有头浏览器中完成，由你本人操作；不会代填、也不会绕过验证码。",
+  );
+  // Existing status text and login button remain unchanged alongside the stepper.
+  expect(maybeButton("登录 Boss 直聘")).toBeTruthy();
+  expect(container.textContent).toContain("需要登录");
 });
