@@ -54,8 +54,8 @@
     --card-decor: linear-gradient(180deg, #FFFFFF, #FCFAF5);
     --chip-bg: #F1EDE4; --seg-bg: #EFEAE0; --seg-active: #FFFFFF; --empty-bg: #FBF8F2; --kpi-bg: #FFFFFF;
     --border: #E2DED4; --border-strong: #D6D1C4;
-    --b-strong-bg: #E4F0E8; --b-strong-fg: 30 90 60; --b-strong-ring: #BFDCCB;
-    --b-good-bg: #F3E7DE; --b-good-fg: 156 74 36; --b-good-ring: #E7CDBA;
+    --b-strong-bg: #DFF0E4; --b-strong-fg: 20 83 45; --b-strong-ring: #B7DCC3;
+    --b-good-bg: #EDF4EF; --b-good-fg: 47 107 79; --b-good-ring: #D3E4D8;
     --b-fair-bg: #F7EFD8; --b-fair-fg: 138 100 20; --b-fair-ring: #E8D9AE;
     --b-weak-bg: #F0EDE5; --b-weak-fg: 107 103 94; --b-weak-ring: #E0DBD0;
     --font-display: "Newsreader", "Iowan Old Style", Georgia, serif;
