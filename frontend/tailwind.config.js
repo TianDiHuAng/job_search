@@ -1,45 +1,48 @@
 /** @type {import('tailwindcss').Config} */
+const rgb = (name) => `rgb(var(${name}) / <alpha-value>)`;
+
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
+        bg: rgb("--c-bg"),
+        surface: rgb("--c-surface"),
+        fg: rgb("--c-fg"),
+        muted: rgb("--c-muted"),
+        faint: rgb("--c-faint"),
+        hairline: rgb("--c-hairline"),
+        primary: rgb("--c-primary"),
+        primary2: rgb("--c-primary2"),
+        contrast: rgb("--c-contrast"),
+        accent: rgb("--c-accent"),
+        success: rgb("--c-success"),
+        warning: rgb("--c-warning"),
+        danger: rgb("--c-danger"),
+        // Legacy tokens kept for any remaining references.
         ink: { DEFAULT: "#0B1220", 700: "#111A2E" },
         porcelain: "#F5F7FB",
         line: "#E6E9F2",
-        brand: {
-          DEFAULT: "#4F46E5",
-          50: "#EEF2FF",
-          500: "#6366F1",
-          600: "#4338CA",
-        },
-        accent: "#06B6D4",
+        brand: { DEFAULT: "#4F46E5", 50: "#EEF2FF", 500: "#6366F1", 600: "#4338CA" },
         mint: "#10B981",
-        amber: {
-          DEFAULT: "#F59E0B",
-          50: "#FFFBEB",
-          700: "#B45309",
-          800: "#92400E",
-          900: "#78350F",
-        },
-        rose: "#F43F5E",
       },
       fontFamily: {
-        display: ["Sora", "Segoe UI Variable Display", "system-ui", "sans-serif"],
-        sans: ["Manrope", "Segoe UI", "system-ui", "sans-serif"],
+        display: ["var(--font-display)"],
+        sans: ["var(--font-body)"],
+        mono: ["var(--font-mono)"],
       },
       borderRadius: {
-        xl2: "1.15rem",
+        lg: "var(--r-md)",
+        xl: "var(--r-md)",
+        "2xl": "var(--r-lg)",
+        xl2: "var(--r-lg)",
       },
       boxShadow: {
-        card: "0 1px 2px rgba(11,18,32,.04), 0 8px 24px -12px rgba(11,18,32,.12)",
-        lift: "0 12px 44px -14px rgba(11,18,32,.24)",
+        card: "var(--shadow-card)",
+        lift: "var(--shadow-lift)",
       },
       keyframes: {
-        rise: {
-          "0%": { opacity: "0", transform: "translateY(8px)" },
-          "100%": { opacity: "1", transform: "translateY(0)" },
-        },
+        rise: { "0%": { opacity: "0", transform: "translateY(8px)" }, "100%": { opacity: "1", transform: "translateY(0)" } },
         fade: { "0%": { opacity: "0" }, "100%": { opacity: "1" } },
       },
       animation: {

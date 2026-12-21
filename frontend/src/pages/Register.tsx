@@ -141,10 +141,10 @@ export default function Register() {
             </p>
           </div>
           <div className="jp-card p-7 sm:p-8">
-            <h1 className="font-display text-2xl font-bold tracking-tight text-white">
+            <h1 className="font-display text-2xl font-bold tracking-tight text-fg">
               注册 JobPilot
             </h1>
-            <p className="mt-1.5 text-sm text-slate-400">创建账号，开始打造你的简历。</p>
+            <p className="mt-1.5 text-sm text-muted">创建账号，开始打造你的简历。</p>
             <form className="mt-7 space-y-4" onSubmit={handleSubmit}>
               <label className="block">
                 <span className="jp-label">邮箱</span>
@@ -170,7 +170,7 @@ export default function Register() {
                   placeholder="设置密码（最多 72 字节）"
                 />
               </label>
-              {error ? <p className="text-sm text-rose">{error}</p> : null}
+              {error ? <p className="text-sm text-danger">{error}</p> : null}
               <button
                 type="submit"
                 disabled={submitting}
@@ -179,10 +179,10 @@ export default function Register() {
                 {submitting ? "注册中…" : "注册"}
               </button>
             </form>
-            <p className="mt-6 text-center text-sm text-slate-400">
+            <p className="mt-6 text-center text-sm text-muted">
               已有账号？{" "}
               <Link
-                className="font-semibold text-cyan-300 underline-offset-4 hover:text-cyan-200 hover:underline"
+                className="font-semibold text-primary underline-offset-4 hover:text-accent hover:underline"
                 to="/login"
               >
                 去登录

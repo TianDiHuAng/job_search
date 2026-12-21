@@ -142,10 +142,10 @@ export default function Login() {
             </p>
           </div>
           <div className="jp-card p-7 sm:p-8">
-            <h1 className="font-display text-2xl font-bold tracking-tight text-white">
+            <h1 className="font-display text-2xl font-bold tracking-tight text-fg">
               登录 JobPilot
             </h1>
-            <p className="mt-1.5 text-sm text-slate-400">登录后即可管理你的简历。</p>
+            <p className="mt-1.5 text-sm text-muted">登录后即可管理你的简历。</p>
             <form className="mt-7 space-y-4" onSubmit={handleSubmit}>
               <label className="block">
                 <span className="jp-label">邮箱</span>
@@ -171,7 +171,7 @@ export default function Login() {
                   placeholder="请输入密码"
                 />
               </label>
-              {error ? <p className="text-sm text-rose">{error}</p> : null}
+              {error ? <p className="text-sm text-danger">{error}</p> : null}
               <button
                 type="submit"
                 disabled={submitting}
@@ -180,10 +180,10 @@ export default function Login() {
                 {submitting ? "登录中…" : "登录"}
               </button>
             </form>
-            <p className="mt-6 text-center text-sm text-slate-400">
+            <p className="mt-6 text-center text-sm text-muted">
               还没有账号？{" "}
               <Link
-                className="font-semibold text-cyan-300 underline-offset-4 hover:text-cyan-200 hover:underline"
+                className="font-semibold text-primary underline-offset-4 hover:text-accent hover:underline"
                 to="/register"
               >
                 立即注册

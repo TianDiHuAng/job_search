@@ -177,8 +177,8 @@ export default function Applications() {
             <Link to="/" className="shrink-0">
               <Brand />
             </Link>
-            <span className="hidden text-slate-300 sm:inline">|</span>
-            <span className="hidden truncate font-display text-lg font-bold tracking-tight text-white sm:inline">
+            <span className="hidden text-muted sm:inline">|</span>
+            <span className="hidden truncate font-display text-lg font-bold tracking-tight text-fg sm:inline">
               投递看板
             </span>
           </div>
@@ -194,7 +194,7 @@ export default function Applications() {
         {loadError ? (
           <p
             role="alert"
-            className="rounded-2xl border border-rose/30 bg-rose/10 p-3.5 text-sm font-medium text-rose"
+            className="rounded-2xl border border-danger/30 bg-danger/10 p-3.5 text-sm font-medium text-danger"
           >
             {loadError}
           </p>
@@ -202,14 +202,14 @@ export default function Applications() {
         {actionError ? (
           <p
             role="alert"
-            className="rounded-2xl border border-rose/30 bg-rose/10 p-3.5 text-sm font-medium text-rose"
+            className="rounded-2xl border border-danger/30 bg-danger/10 p-3.5 text-sm font-medium text-danger"
           >
             {actionError}
           </p>
         ) : null}
 
         {loading && items === null ? (
-          <p className="text-sm text-slate-400">加载中…</p>
+          <p className="text-sm text-muted">加载中…</p>
         ) : isEmpty ? (
           <div className="jp-empty">
             还没有投递记录，去岗位池点击“准备投递”即可加入看板。
@@ -224,15 +224,15 @@ export default function Applications() {
                 <section
                   key={column.status}
                   data-testid={`column-${column.status}`}
-                  className="flex w-72 shrink-0 snap-start flex-col rounded-2xl border border-white/10 bg-white/5 shadow-[0_24px_70px_-34px_rgba(0,0,0,0.95)] backdrop-blur-xl"
+                  className="flex w-72 shrink-0 snap-start flex-col rounded-2xl border border-hairline jp-inset shadow-card backdrop-blur-xl"
                 >
-                  <h2 className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3 font-display text-sm font-bold tracking-tight text-white">
+                  <h2 className="flex items-center justify-between gap-2 border-b border-hairline px-4 py-3 font-display text-sm font-bold tracking-tight text-fg">
                     <span>{column.label}</span>
                     <span className="jp-badge jp-badge-weak">{columnItems.length}</span>
                   </h2>
                   <div className="flex-1 space-y-3 p-3">
                     {columnItems.length === 0 ? (
-                      <p className="rounded-xl border border-dashed border-white/10 px-3 py-8 text-center text-xs text-slate-400">
+                      <p className="rounded-xl border border-dashed border-hairline px-3 py-8 text-center text-xs text-muted">
                         暂无
                       </p>
                     ) : (
@@ -250,13 +250,13 @@ export default function Applications() {
                           <article
                             key={application.id}
                             data-testid={`card-${application.id}`}
-                            className="jp-card jp-card-hover space-y-2.5 p-3.5 text-sm text-slate-200"
+                            className="jp-card jp-card-hover space-y-2.5 p-3.5 text-sm text-fg"
                           >
                             <div>
-                              <p className="font-display font-bold leading-snug text-white">
+                              <p className="font-display font-bold leading-snug text-fg">
                                 {application.job.title}
                               </p>
-                              <p className="mt-0.5 text-xs text-slate-400">
+                              <p className="mt-0.5 text-xs text-muted">
                                 {application.job.company}
                                 {application.job.city
                                   ? ` · ${application.job.city}`
@@ -356,7 +356,7 @@ export default function Applications() {
                             {prepareResult ? (
                               <div
                                 data-testid={`prepare-result-${application.id}`}
-                                className="space-y-1 rounded-xl border border-emerald-400/30 bg-emerald-400/10 p-2.5 text-xs text-emerald-200"
+                                className="space-y-1 rounded-xl border border-success/30 bg-success/10 p-2.5 text-xs text-success"
                               >
                                 <p className="font-semibold">已准备投递材料。</p>
                                 {greeting ? (
@@ -372,7 +372,7 @@ export default function Applications() {
                               </div>
                             ) : null}
 
-                            <p className="text-xs text-slate-400">
+                            <p className="text-xs text-muted">
                               当前状态：{statusLabel(application.status)}
                             </p>
                           </article>
