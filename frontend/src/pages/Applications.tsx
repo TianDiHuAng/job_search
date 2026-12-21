@@ -248,17 +248,31 @@ export default function Applications() {
                 >
                 <section
                   data-testid={`column-${column.status}`}
-                  className="flex h-full w-full flex-col rounded-2xl border border-hairline jp-inset shadow-card backdrop-blur-xl"
+                  className="flex h-full w-full flex-col overflow-hidden rounded-2xl border border-hairline jp-inset shadow-card backdrop-blur-xl"
                 >
-                  <h2 className="flex items-center justify-between gap-2 border-b border-hairline px-4 py-3 font-display text-sm font-bold tracking-tight text-fg">
-                    <span>{column.label}</span>
-                    <span className="jp-badge jp-badge-weak">{columnItems.length}</span>
+                  <div className="jp-col-rule" aria-hidden />
+                  <h2 className="border-b border-hairline px-4 py-3">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="font-display text-sm font-bold tracking-tight text-fg">
+                        {column.label}
+                      </span>
+                      <span className="jp-badge jp-badge-weak">{columnItems.length}</span>
+                    </span>
+                    <span
+                      className="mt-0.5 block font-mono text-[.6rem] font-semibold uppercase tracking-[.2em] text-faint"
+                      aria-hidden
+                    >
+                      {String(columnIndex + 1).padStart(2, "0")} {column.status.toUpperCase()}
+                    </span>
                   </h2>
                   <div className="flex-1 space-y-3 p-3">
                     {columnItems.length === 0 ? (
-                      <p className="rounded-xl border border-dashed border-hairline px-3 py-8 text-center text-xs text-muted">
+                      <div
+                        className="jp-col-ghost"
+                        data-ghost={`${String(columnIndex + 1).padStart(2, "0")} ${column.status.toUpperCase()}`}
+                      >
                         暂无
-                      </p>
+                      </div>
                     ) : (
                       columnItems.map((application) => {
                         const busy = busyId === application.id;

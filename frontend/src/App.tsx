@@ -1,4 +1,4 @@
-import { Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 
 import { useAuth } from "./auth/AuthContext";
 import Applications from "./pages/Applications";
@@ -15,7 +15,7 @@ function ProtectedRoute() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-slate-500">
+      <div className="flex min-h-screen items-center justify-center text-muted">
         加载中…
       </div>
     );
@@ -27,19 +27,23 @@ function ProtectedRoute() {
 }
 
 export default function App() {
+  const location = useLocation();
+
   return (
-    <Routes>
-      <Route path="/login" element={<Login />} />
-      <Route path="/register" element={<Register />} />
-      <Route path="/print/resume/:id" element={<PrintResume />} />
-      <Route element={<ProtectedRoute />}>
-        <Route path="/" element={<ResumeList />} />
-        <Route path="/jobs" element={<JobPool />} />
-        <Route path="/applications" element={<Applications />} />
-        <Route path="/resumes/:id" element={<ResumeEditor />} />
-        <Route path="/settings" element={<Settings />} />
-      </Route>
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <div key={location.pathname} className="jp-route">
+      <Routes location={location}>
+        <Route path="/login" element={<Login />} />
+        <Route path="/register" element={<Register />} />
+        <Route path="/print/resume/:id" element={<PrintResume />} />
+        <Route element={<ProtectedRoute />}>
+          <Route path="/" element={<ResumeList />} />
+          <Route path="/jobs" element={<JobPool />} />
+          <Route path="/applications" element={<Applications />} />
+          <Route path="/resumes/:id" element={<ResumeEditor />} />
+          <Route path="/settings" element={<Settings />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </div>
   );
 }

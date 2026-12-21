@@ -15,7 +15,6 @@ import { Link, useNavigate } from "react-router-dom";
 import { prepareApplication } from "../api/applications";
 import Marquee from "../fx/Marquee";
 import Reveal from "../fx/Reveal";
-import TiltCard from "../fx/TiltCard";
 
 import {
   beginSiteLogin,
@@ -60,6 +59,58 @@ const PREPARE_ERROR_FALLBACK = "准备投递失败，请稍后重试。";
 
 /** Real capability labels reused as a thin editorial marquee rail. */
 const CAPABILITY_RAIL = ["简历解析", "岗位抓取", "智能匹配", "定制素材", "投递看板"];
+
+/** Desk-side section rail: mono index + anchor for each key section. */
+const SECTION_RAIL: { id: string; index: string; label: string }[] = [
+  { id: "preferences", index: "01", label: "偏好" },
+  { id: "progress", index: "02", label: "进度" },
+  { id: "jobs", index: "03", label: "岗位" },
+];
+
+/** Sticky desk-side rail (xl+) anchoring to the page's key sections. */
+function SectionRail() {
+  const [active, setActive] = useState<string>("");
+
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") return;
+    const nodes = SECTION_RAIL.map((item) => document.getElementById(item.id)).filter(
+      (node): node is HTMLElement => node !== null,
+    );
+    if (nodes.length === 0) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+        if (visible) setActive(visible.target.id);
+      },
+      { rootMargin: "-18% 0px -62% 0px", threshold: [0.05, 0.35, 0.7] },
+    );
+    nodes.forEach((node) => observer.observe(node));
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <nav className="jp-rail hidden self-start xl:block" aria-label="页面章节">
+      <ul className="space-y-1">
+        {SECTION_RAIL.map((item) => (
+          <li key={item.id}>
+            <a
+              href={`#${item.id}`}
+              className="jp-rail-link"
+              data-active={active === item.id ? "true" : undefined}
+            >
+              <span className="jp-rail-index" aria-hidden>
+                {item.index}
+              </span>
+              <span>{item.label}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
 
 const SESSION_STATUS_LABELS: Record<string, string> = {
   needs_login: "需要登录",
@@ -277,16 +328,33 @@ function scoreRingColor(verdict: string): string {
 /**
  * Compact circular match-score gauge (0–100). Purely decorative: it exposes no
  * text, so the surrounding badge's text stays exactly `匹配度 {score} · {label}`.
+ * The stroke animates on mount via a CSS transition on `stroke-dashoffset`.
  */
-function ScoreRing({ score, verdict }: { score: number; verdict: string }) {
+function ScoreRing({
+  score,
+  verdict,
+  className = "h-6 w-6",
+}: {
+  score: number;
+  verdict: string;
+  className?: string;
+}) {
   const value = Number.isFinite(score) ? Math.max(0, Math.min(100, score)) : 0;
   const radius = 15.5;
   const circumference = 2 * Math.PI * radius;
-  const dash = (value / 100) * circumference;
   const color = scoreRingColor(verdict);
+  const [shown, setShown] = useState(0);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setShown(value));
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
+
+  const offset = circumference - (shown / 100) * circumference;
+
   return (
-    <span className="grid h-6 w-6 shrink-0 place-items-center" aria-hidden="true">
-      <svg viewBox="0 0 36 36" className="h-6 w-6 -rotate-90">
+    <span className={`grid shrink-0 place-items-center ${className}`} aria-hidden="true">
+      <svg viewBox="0 0 36 36" className="h-full w-full -rotate-90">
         <circle
           cx="18"
           cy="18"
@@ -300,10 +368,14 @@ function ScoreRing({ score, verdict }: { score: number; verdict: string }) {
           cy="18"
           r={radius}
           fill="none"
-          style={{ stroke: color }}
+          style={{
+            stroke: color,
+            transition: "stroke-dashoffset .9s cubic-bezier(.22,1,.36,1)",
+          }}
           strokeWidth="3.5"
           strokeLinecap="round"
-          strokeDasharray={`${dash} ${circumference}`}
+          strokeDasharray={circumference}
+          strokeDashoffset={offset}
         />
       </svg>
     </span>
@@ -905,6 +977,118 @@ export default function JobPool() {
   const sessionStatusLabel =
     SESSION_STATUS_LABELS[selectedSession?.status ?? "needs_login"] ?? "未知";
 
+  /** One job entry: a desktop directory row that stacks into a compact card. */
+  function renderJobEntry(job: Job, index: number, featured: boolean) {
+    const report = matches[job.id];
+    const indexLabel = String(index + 1).padStart(2, "0");
+    const jdExcerpt =
+      featured && job.jd ? job.jd.replace(/\s+/g, " ").trim() : "";
+    return (
+      <li key={job.id} className={featured ? "" : "border-t border-hairline"}>
+        <Reveal delay={Math.min(index * 40, 240)}>
+          <article
+            className={`jp-dir-row group relative ${
+              featured
+                ? "jp-card jp-gradient-border jp-glow overflow-hidden p-5 sm:p-6"
+                : "px-1 py-5 sm:px-2"
+            }`}
+          >
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:gap-8">
+              <div className="jp-index hidden shrink-0 lg:block" aria-hidden>
+                {indexLabel}
+              </div>
+              <div className="min-w-0 flex-1">
+                {featured ? (
+                  <span className="jp-feature-chip mb-2">FEATURED / 精选</span>
+                ) : null}
+                <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+                  <h3 className="min-w-0 font-display text-base font-bold tracking-tight text-fg lg:text-lg">
+                    {job.title}
+                  </h3>
+                  <span className="inline-flex shrink-0 items-center rounded-lg bg-success/10 px-2.5 py-1 text-sm font-semibold text-success ring-1 ring-inset ring-success/30">
+                    {jobSalary(job)}
+                  </span>
+                </div>
+                <p className="mt-1 text-sm text-muted">
+                  {job.company}
+                  {job.city ? ` · ${job.city}` : ""}
+                  {job.experience_text ? ` · ${job.experience_text}` : ""}
+                  {job.degree_text ? ` · ${job.degree_text}` : ""}
+                </p>
+                {job.tags.length > 0 ? (
+                  <p className="mt-2.5 flex flex-wrap gap-1.5">
+                    {job.tags.map((tag, tagIndex) => (
+                      <span key={`${job.id}-tag-${tagIndex}`} className="jp-chip">
+                        {tag}
+                      </span>
+                    ))}
+                  </p>
+                ) : null}
+                {jdExcerpt ? (
+                  <p className="jp-jd-excerpt mt-2 text-sm text-muted">{jdExcerpt}</p>
+                ) : null}
+              </div>
+              <div className="flex flex-col gap-3 lg:w-auto lg:items-end lg:gap-4">
+                {report ? (
+                  <div className="flex items-center gap-3 lg:flex-col lg:items-end lg:gap-2">
+                    <ScoreRing
+                      score={report.score}
+                      verdict={report.verdict}
+                      className={
+                        featured
+                          ? "h-12 w-12 lg:h-[4.5rem] lg:w-[4.5rem]"
+                          : "h-12 w-12 lg:h-16 lg:w-16"
+                      }
+                    />
+                    <span
+                      data-testid={`match-badge-${job.id}`}
+                      className={`jp-badge ${verdictClass(report.verdict)}`}
+                    >
+                      <span>
+                        匹配度 {report.score} · {verdictLabel(report.verdict)}
+                      </span>
+                    </span>
+                  </div>
+                ) : null}
+                <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+                  <button
+                    type="button"
+                    onClick={() => void handleMatch(job)}
+                    disabled={Boolean(matchBusy[job.id])}
+                    className="jp-btn jp-btn-ghost jp-btn-sm"
+                  >
+                    {matchBusy[job.id] ? "匹配中…" : "匹配"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handlePrepareApplication(job)}
+                    disabled={Boolean(prepareBusy[job.id])}
+                    className="jp-btn jp-btn-primary jp-btn-sm"
+                  >
+                    {prepareBusy[job.id] ? "准备中…" : "准备投递"}
+                  </button>
+                  {report ? (
+                    <button
+                      type="button"
+                      onClick={() => toggleDetail(job.id)}
+                      className="jp-btn jp-btn-subtle jp-btn-sm"
+                    >
+                      详情
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+            <MaterialsPanel jobId={job.id} useLlm={useLlm} />
+            {report && detailJobId === job.id ? (
+              <MatchDetailPanel report={report} />
+            ) : null}
+          </article>
+        </Reveal>
+      </li>
+    );
+  }
+
   return (
     <div className="jp-page">
       <header className="sticky top-3 z-40 mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8">
@@ -967,6 +1151,9 @@ export default function JobPool() {
           </div>
         </Reveal>
 
+        <div className="xl:grid xl:grid-cols-[minmax(0,10rem)_minmax(0,1fr)] xl:items-start xl:gap-10">
+          <SectionRail />
+          <div className="min-w-0 space-y-6">
         {error ? (
           <p role="alert" className="rounded-2xl border border-danger/30 bg-danger/10 p-3.5 text-sm font-medium text-danger">
             {error}
@@ -1043,7 +1230,7 @@ export default function JobPool() {
         </Reveal>
 
         <Reveal delay={160}>
-          <section className="jp-card p-5 sm:p-6">
+          <section id="preferences" className="jp-card scroll-mt-24 p-5 sm:p-6">
           <h2 className="font-display text-lg font-bold tracking-tight text-fg">搜索与偏好</h2>
           <form className="mt-5 grid gap-4 sm:grid-cols-2" onSubmit={handleSavePreferences}>
             <label className="block">
@@ -1166,7 +1353,7 @@ export default function JobPool() {
 
         {task ? (
           <Reveal delay={200}>
-          <section className="jp-card p-5 sm:p-6" data-testid="task-panel">
+          <section id="progress" className="jp-card scroll-mt-24 p-5 sm:p-6" data-testid="task-panel">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <h2 className="font-display text-lg font-bold tracking-tight text-fg">任务进度</h2>
@@ -1229,7 +1416,7 @@ export default function JobPool() {
         ) : null}
 
         <Reveal delay={240}>
-        <section>
+        <section id="jobs" className="scroll-mt-24">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-display text-xl font-bold tracking-tight text-fg">岗位列表</h2>
             <div className="flex flex-wrap items-center gap-3">
@@ -1305,85 +1492,10 @@ export default function JobPool() {
               还没有岗位，创建爬取任务后即可在此查看。
             </div>
           ) : (
-            <ul className="mt-5 space-y-3">
-              {jobsPage.items.map((job, index) => {
-                const report = matches[job.id];
-                return (
-                  <li key={job.id}>
-                    <Reveal delay={Math.min(index * 40, 240)}>
-                    <TiltCard max={4}>
-                    <div className="jp-card jp-card-hover p-5">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <h3 className="font-display text-base font-bold tracking-tight text-fg">
-                        {job.title}
-                      </h3>
-                      <span className="inline-flex shrink-0 items-center rounded-lg bg-success/10 px-2.5 py-1 text-sm font-semibold text-success ring-1 ring-inset ring-success/30">
-                        {jobSalary(job)}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-sm text-muted">
-                      {job.company}
-                      {job.city ? ` · ${job.city}` : ""}
-                      {job.experience_text ? ` · ${job.experience_text}` : ""}
-                      {job.degree_text ? ` · ${job.degree_text}` : ""}
-                    </p>
-                    {job.tags.length > 0 ? (
-                      <p className="mt-2.5 flex flex-wrap gap-1.5">
-                        {job.tags.map((tag, index) => (
-                          <span key={`${job.id}-tag-${index}`} className="jp-chip">
-                            {tag}
-                          </span>
-                        ))}
-                      </p>
-                    ) : null}
-                    <div className="mt-3 flex flex-wrap items-center gap-2">
-                      {report ? (
-                        <span
-                          data-testid={`match-badge-${job.id}`}
-                          className={`jp-badge ${verdictClass(report.verdict)}`}
-                        >
-                          <ScoreRing score={report.score} verdict={report.verdict} />
-                          <span>
-                            匹配度 {report.score} · {verdictLabel(report.verdict)}
-                          </span>
-                        </span>
-                      ) : null}
-                      <button
-                        type="button"
-                        onClick={() => void handleMatch(job)}
-                        disabled={Boolean(matchBusy[job.id])}
-                        className="jp-btn jp-btn-ghost jp-btn-sm"
-                      >
-                        {matchBusy[job.id] ? "匹配中…" : "匹配"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handlePrepareApplication(job)}
-                        disabled={Boolean(prepareBusy[job.id])}
-                        className="jp-btn jp-btn-primary jp-btn-sm"
-                      >
-                        {prepareBusy[job.id] ? "准备中…" : "准备投递"}
-                      </button>
-                      {report ? (
-                        <button
-                          type="button"
-                          onClick={() => toggleDetail(job.id)}
-                          className="jp-btn jp-btn-subtle jp-btn-sm"
-                        >
-                          详情
-                        </button>
-                      ) : null}
-                    </div>
-                    <MaterialsPanel jobId={job.id} useLlm={useLlm} />
-                    {report && detailJobId === job.id ? (
-                      <MatchDetailPanel report={report} />
-                    ) : null}
-                    </div>
-                    </TiltCard>
-                    </Reveal>
-                  </li>
-                );
-              })}
+            <ul className="mt-6">
+              {jobsPage.items.map((job, index) =>
+                renderJobEntry(job, index, index === 0),
+              )}
             </ul>
           )}
 
@@ -1410,6 +1522,8 @@ export default function JobPool() {
           </div>
         </section>
         </Reveal>
+          </div>
+        </div>
       </main>
     </div>
   );

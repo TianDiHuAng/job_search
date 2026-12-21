@@ -6,7 +6,6 @@ import { useAuth } from "../auth/AuthContext";
 import { Brand } from "../components/Brand";
 import Marquee from "../fx/Marquee";
 import Reveal from "../fx/Reveal";
-import TiltCard from "../fx/TiltCard";
 import type { Resume, ResumeListItem, ResumeParseResult } from "../types/resume";
 
 function formatUpdatedAt(value: string): string {
@@ -325,42 +324,47 @@ export default function ResumeList() {
             还没有简历，点击“新建简历”开始创建。
           </div>
         ) : (
-          <ul className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <ul className="mt-6">
             {items.map((item, index) => (
-              <li key={item.id} className="h-full">
-                <Reveal delay={Math.min(index * 40, 240)} className="h-full">
-                  <TiltCard max={4} className="h-full">
-                    <Link
-                      to={`/resumes/${item.id}`}
-                      className="jp-card jp-card-hover group flex h-full flex-col justify-between gap-5 p-5"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <p className="min-w-0 truncate font-display text-base font-bold tracking-tight text-fg">
-                          {item.name}
-                        </p>
-                        <span className="jp-chip shrink-0">{templateLabel(item.template_id)}</span>
+              <li key={item.id} className="border-t border-hairline first:border-t-0">
+                <Reveal delay={Math.min(index * 40, 240)}>
+                  <Link
+                    to={`/resumes/${item.id}`}
+                    className="jp-dir-row group flex items-center gap-3 px-1 py-4 sm:gap-6 sm:px-2"
+                  >
+                    <span className="jp-index hidden shrink-0 sm:block" aria-hidden>
+                      {String(index + 1).padStart(2, "0")}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="min-w-0 truncate font-display text-base font-bold tracking-tight text-fg">
+                        {item.name}
+                      </p>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted sm:hidden">
+                        <span className="jp-chip">{templateLabel(item.template_id)}</span>
+                        <span>最近更新：{formatUpdatedAt(item.updated_at)}</span>
                       </div>
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-xs text-muted">
-                          最近更新：{formatUpdatedAt(item.updated_at)}
-                        </span>
-                        <span className="grid h-8 w-8 place-items-center rounded-full border border-hairline text-muted transition group-hover:border-primary/40 group-hover:text-primary">
-                          <svg
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth={1.9}
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            className="h-4 w-4"
-                            aria-hidden="true"
-                          >
-                            <path d="M5 12h14M13 6l6 6-6 6" />
-                          </svg>
-                        </span>
-                      </div>
-                    </Link>
-                  </TiltCard>
+                    </div>
+                    <span className="jp-chip hidden shrink-0 sm:inline-flex">
+                      {templateLabel(item.template_id)}
+                    </span>
+                    <span className="hidden shrink-0 text-xs text-muted sm:block">
+                      最近更新：{formatUpdatedAt(item.updated_at)}
+                    </span>
+                    <span className="ml-auto grid h-9 w-9 shrink-0 place-items-center rounded-full border border-hairline text-muted transition group-hover:border-primary/40 group-hover:text-primary">
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={1.9}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="h-4 w-4"
+                        aria-hidden="true"
+                      >
+                        <path d="M5 12h14M13 6l6 6-6 6" />
+                      </svg>
+                    </span>
+                  </Link>
                 </Reveal>
               </li>
             ))}

@@ -240,6 +240,10 @@
 @keyframes jp-spin-slow {
   to { transform: rotate(360deg); }
 }
+@keyframes jp-route-in {
+  from { opacity: 0; transform: translateY(10px) scale(.995); }
+  to { opacity: 1; transform: none; }
+}
 
 @layer components {
   .jp-reveal { opacity: 0; transform: translateY(16px); transition: opacity .65s cubic-bezier(.22,1,.36,1), transform .65s cubic-bezier(.22,1,.36,1); }
@@ -341,6 +345,139 @@
   .jp-island {
     border-radius: var(--r-lg);
     box-shadow: var(--shadow-card);
+  }
+
+  .jp-route { animation: jp-route-in .55s cubic-bezier(.22,1,.36,1) both; }
+  .jp-scroll-progress { position: fixed; inset: 0 0 auto 0; height: 2px; z-index: 60; pointer-events: none; }
+  .jp-scroll-progress-bar { height: 100%; transform: scaleX(0); transform-origin: 0 50%; background: var(--grad); box-shadow: 0 0 12px rgb(var(--c-primary) / .6); }
+}
+
+/* ---------- Editorial directory layout (jobs & resumes) ---------- */
+@layer components {
+  /* A full-width directory row: subtle shift + tint on hover, no heavy lift. */
+  .jp-dir-row {
+    position: relative;
+    transition: transform .22s cubic-bezier(.22,1,.36,1), background-color .22s ease;
+  }
+  .jp-dir-row:hover {
+    transform: translateX(4px);
+    background-color: var(--card-hover);
+  }
+  /* Accent hairline revealed along the base of a hovered row. */
+  .jp-dir-row::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 1px;
+    background: linear-gradient(90deg, rgb(var(--c-primary) / .55), transparent 72%);
+    transform: scaleX(0);
+    transform-origin: 0 50%;
+    transition: transform .32s ease;
+    pointer-events: none;
+  }
+  .jp-dir-row:hover::after { transform: scaleX(1); }
+
+  /* Oversized mono numeral used as the editorial list index. */
+  .jp-index {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    font-size: clamp(1.6rem, 2.4vw, 2.4rem);
+    line-height: 1;
+    letter-spacing: -.03em;
+    color: rgb(var(--c-faint));
+    opacity: .6;
+    min-width: 2.25rem;
+  }
+
+  /* Small mono "FEATURED / 精选" marker for the first directory entry. */
+  .jp-feature-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    font-family: var(--font-mono);
+    font-size: .65rem;
+    font-weight: 600;
+    letter-spacing: .18em;
+    text-transform: uppercase;
+    color: rgb(var(--c-primary));
+  }
+  .jp-feature-chip::before {
+    content: "";
+    width: .5rem;
+    height: .5rem;
+    border-radius: 9999px;
+    background: var(--grad);
+    box-shadow: var(--primary-glow);
+  }
+
+  /* One-line, truncated job-description excerpt. */
+  .jp-jd-excerpt {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  /* Sticky desk-side section rail with mono index links. */
+  .jp-rail { position: sticky; top: 6rem; }
+  .jp-rail-link {
+    display: flex;
+    align-items: baseline;
+    gap: .6rem;
+    padding: .35rem .5rem;
+    border-radius: var(--r-sm);
+    font-size: .8rem;
+    font-weight: 600;
+    color: rgb(var(--c-muted));
+    transition: color .18s ease, background-color .18s ease;
+  }
+  .jp-rail-link:hover { color: rgb(var(--c-fg)); background: var(--chip-bg); }
+  .jp-rail-link[data-active="true"] { color: rgb(var(--c-fg)); }
+  .jp-rail-link[data-active="true"] .jp-rail-index { color: rgb(var(--c-primary)); opacity: 1; }
+  .jp-rail-index {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: .7rem;
+    letter-spacing: .04em;
+    color: rgb(var(--c-faint));
+    opacity: .8;
+  }
+
+  /* Thin accent rule sitting at the top of each kanban status column. */
+  .jp-col-rule {
+    height: 2px;
+    width: 100%;
+    background: linear-gradient(90deg, rgb(var(--c-primary)), rgb(var(--c-primary2)));
+    opacity: .75;
+  }
+
+  /* Subtle ghost state for an empty kanban column. */
+  .jp-col-ghost {
+    position: relative;
+    overflow: hidden;
+    border: var(--border-width) dashed var(--border);
+    border-radius: var(--r-sm);
+    background: var(--empty-bg);
+    padding: 2rem 1rem;
+    text-align: center;
+    font-size: .75rem;
+    color: rgb(var(--c-faint));
+  }
+  .jp-col-ghost::before {
+    content: attr(data-ghost);
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-family: var(--font-mono);
+    font-size: 2.25rem;
+    font-weight: 700;
+    letter-spacing: -.04em;
+    color: rgb(var(--c-fg) / .05);
+    pointer-events: none;
   }
 }
 

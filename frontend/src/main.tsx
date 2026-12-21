@@ -5,6 +5,7 @@ import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { AuthProvider } from "./auth/AuthContext";
 import CursorGlow from "./fx/CursorGlow";
+import ScrollProgress from "./fx/ScrollProgress";
 import { ThemeProvider } from "./theme/ThemeContext";
 import ThemeSwitcher from "./theme/ThemeSwitcher";
 import "./index.css";
@@ -23,6 +24,7 @@ ReactDOM.createRoot(root).render(
         </AuthProvider>
       </BrowserRouter>
       <CursorGlow />
+      <ScrollProgress />
       <ThemeSwitcher />
     </ThemeProvider>
   </React.StrictMode>,
