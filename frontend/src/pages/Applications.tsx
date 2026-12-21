@@ -49,6 +49,7 @@ const STATUS_LABELS: Record<string, string> = Object.fromEntries(
 const LOAD_ERROR = "投递看板加载失败，请刷新重试。";
 const STATUS_ERROR = "状态更新失败，请稍后重试。";
 const NOTES_ERROR = "备注保存失败，请稍后重试。";
+const FOLLOW_UP_ERROR = "跟进日期保存失败，请稍后重试。";
 const PREPARE_ERROR = "准备投递失败，请稍后重试。";
 
 /** Read a material's greeting text: flattened `text`, else `content.text`. */
@@ -89,6 +90,42 @@ function safeJobUrl(raw: string): string | null {
   return null;
 }
 
+/** Local-timezone `YYYY-MM-DD` date part of an ISO datetime, or "" if unset. */
+function followUpDatePart(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return "";
+  const year = parsed.getFullYear();
+  const month = String(parsed.getMonth() + 1).padStart(2, "0");
+  const day = String(parsed.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Turn a `YYYY-MM-DD` date-input value into an ISO datetime at 09:00 local time
+ * for that day (empty -> `null`), so overdue comparisons stay stable.
+ */
+function followUpIso(datePart: string): string | null {
+  if (!datePart) return null;
+  const [year, month, day] = datePart.split("-").map(Number);
+  if (!year || !month || !day) return null;
+  const local = new Date(year, month - 1, day, 9, 0, 0, 0);
+  if (Number.isNaN(local.getTime())) return null;
+  return local.toISOString();
+}
+
+/** True when the reminder falls strictly before today's local date. */
+function isFollowUpOverdue(iso: string | null | undefined): boolean {
+  const datePart = followUpDatePart(iso);
+  if (!datePart) return false;
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
+    2,
+    "0",
+  )}-${String(now.getDate()).padStart(2, "0")}`;
+  return datePart < today;
+}
+
 export default function Applications() {
   const [items, setItems] = useState<Application[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -100,6 +137,9 @@ export default function Applications() {
   const [draggedId, setDraggedId] = useState<number | null>(null);
   const [dragOverStatus, setDragOverStatus] = useState<string | null>(null);
   const [notesDraft, setNotesDraft] = useState<Record<number, string>>({});
+  const [followUpDraft, setFollowUpDraft] = useState<Record<number, string>>(
+    {},
+  );
   const [prepareResults, setPrepareResults] = useState<
     Record<number, ApplicationPrepareResult>
   >({});
@@ -268,6 +308,45 @@ export default function Applications() {
     }
   }
 
+  /**
+   * Persist the follow-up reminder for one card. An empty date clears the
+   * reminder (explicit `null`); otherwise the date becomes an ISO datetime at
+   * 09:00 local time. The board is updated in place so the card does not flash.
+   */
+  async function handleSaveFollowUp(application: Application) {
+    const raw =
+      followUpDraft[application.id] ??
+      followUpDatePart(application.next_follow_up_at);
+    const nextValue = followUpIso(raw);
+    setBusyId(application.id);
+    setActionError(null);
+    try {
+      await updateApplication(application.id, {
+        next_follow_up_at: nextValue,
+      });
+      push("跟进日期已保存", "success");
+      setItems((prev) =>
+        prev
+          ? prev.map((item) =>
+              item.id === application.id
+                ? { ...item, next_follow_up_at: nextValue }
+                : item,
+            )
+          : prev,
+      );
+      setFollowUpDraft((prev) => {
+        const next = { ...prev };
+        delete next[application.id];
+        return next;
+      });
+    } catch {
+      setActionError(FOLLOW_UP_ERROR);
+      push(FOLLOW_UP_ERROR, "error");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   const board = items ?? [];
   const total = board.length;
   const isEmpty = !loading && items !== null && total === 0;
@@ -411,6 +490,12 @@ export default function Applications() {
                           ? tailoredSummary(prepareResult)
                           : "";
                         const jobUrl = safeJobUrl(application.job.url);
+                        const followUpDate = followUpDatePart(
+                          application.next_follow_up_at,
+                        );
+                        const followUpOverdue = isFollowUpOverdue(
+                          application.next_follow_up_at,
+                        );
                         return (
                           <TiltCard key={application.id} max={3}>
                           <article
@@ -486,6 +571,55 @@ export default function Applications() {
                                 className="jp-textarea py-1.5 text-xs"
                               />
                             </label>
+
+                            <div className="rounded-xl border border-hairline p-2.5">
+                              <label className="block">
+                                <span className="jp-label">下次跟进</span>
+                                <input
+                                  type="date"
+                                  data-testid={`follow-up-${application.id}`}
+                                  aria-label={`下次跟进：${application.job.title}`}
+                                  value={
+                                    followUpDraft[application.id] ?? followUpDate
+                                  }
+                                  disabled={busy}
+                                  onChange={(event) =>
+                                    setFollowUpDraft((prev) => ({
+                                      ...prev,
+                                      [application.id]: event.target.value,
+                                    }))
+                                  }
+                                  className="jp-input py-1.5 text-xs"
+                                />
+                              </label>
+                              <div className="mt-2 flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  data-testid={`save-follow-up-${application.id}`}
+                                  onClick={() => void handleSaveFollowUp(application)}
+                                  disabled={busy}
+                                  className="jp-btn jp-btn-ghost jp-btn-sm"
+                                >
+                                  <Icon name="clipboard" size={14} />
+                                  保存跟进
+                                </button>
+                                {followUpOverdue ? (
+                                  <span
+                                    data-testid={`follow-up-overdue-${application.id}`}
+                                    className="text-xs font-semibold text-danger"
+                                  >
+                                    已到跟进时间
+                                  </span>
+                                ) : followUpDate ? (
+                                  <span
+                                    data-testid={`follow-up-upcoming-${application.id}`}
+                                    className="text-xs text-muted"
+                                  >
+                                    跟进：{followUpDate}
+                                  </span>
+                                ) : null}
+                              </div>
+                            </div>
 
                             <div className="flex flex-wrap items-center gap-2">
                               <button

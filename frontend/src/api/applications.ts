@@ -49,6 +49,8 @@ export interface Application {
   status: string;
   notes: string;
   applied_at: string | null;
+  /** Follow-up reminder time (ISO datetime), or null when unset. */
+  next_follow_up_at: string | null;
   created_at: string;
   updated_at: string;
   job: ApplicationJob;
@@ -102,6 +104,8 @@ export interface ApplicationListFilters {
 export interface ApplicationUpdate {
   status?: string;
   notes?: string;
+  /** Follow-up reminder time (ISO datetime); pass null to clear it. */
+  next_follow_up_at?: string | null;
 }
 
 /** `POST /api/applications` — create-or-return the caller's application for a job. */

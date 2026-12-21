@@ -18,14 +18,15 @@ vi.mock("../api/client", () => ({
   getStoredToken: () => null,
 }));
 
-function page(total: number) {
-  return { items: [], total, limit: 1, offset: 0 };
+function page(total: number, items: unknown[] = []) {
+  return { items, total, limit: 100, offset: 0 };
 }
 
 interface ServeData {
   jobs?: number;
   matches?: number;
   applications?: number;
+  applicationItems?: unknown[];
   sessions?: { site: string; status: string; last_error: string | null; updated_at: string | null }[];
 }
 
@@ -37,7 +38,12 @@ function serve(data: ServeData = {}, fail: string[] = []): void {
     }
     if (url === "/jobs") return { data: page(data.jobs ?? 0) };
     if (url === "/matches") return { data: page(data.matches ?? 0) };
-    if (url === "/applications") return { data: page(data.applications ?? 0) };
+    if (url === "/applications") {
+      const items = data.applicationItems ?? [];
+      return {
+        data: page(data.applications ?? items.length, items),
+      };
+    }
     if (url === "/site-sessions") {
       return {
         data: data.sessions ?? [
@@ -140,5 +146,44 @@ describe("WorkspaceOverview", () => {
     expect(await statValue("applications")).toBe("3");
     // The callout still renders and the page did not error out.
     expect(await nextStepText()).toBeTruthy();
+  });
+
+  it("shows a follow-up reminder when a tracked application is due", async () => {
+    const past = new Date();
+    past.setDate(past.getDate() - 3);
+    const future = new Date();
+    future.setDate(future.getDate() + 5);
+
+    serve({
+      jobs: 5,
+      matches: 3,
+      applications: 2,
+      applicationItems: [
+        { id: 1, next_follow_up_at: past.toISOString() },
+        { id: 2, next_follow_up_at: future.toISOString() },
+      ],
+    });
+    renderOverview(2);
+
+    const reminderText = await screen.findByTestId("follow-up-reminder-text");
+    expect(reminderText.textContent).toContain("有 1 个投递需要跟进");
+    const cta = screen.getByTestId("follow-up-reminder-cta");
+    expect(cta.getAttribute("href")).toBe("/applications");
+    expect(cta.textContent).toContain("查看投递看板");
+  });
+
+  it("hides the follow-up reminder when nothing is due", async () => {
+    const future = new Date();
+    future.setDate(future.getDate() + 5);
+    serve({
+      jobs: 5,
+      matches: 3,
+      applications: 1,
+      applicationItems: [{ id: 1, next_follow_up_at: future.toISOString() }],
+    });
+    renderOverview(2);
+
+    expect(await statValue("applications")).toBe("1");
+    expect(screen.queryByTestId("follow-up-reminder")).toBeNull();
   });
 });

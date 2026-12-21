@@ -293,6 +293,112 @@ test("edits notes and persists them via PATCH", async () => {
   expect(byTestId("notes-1")).toHaveProperty("value", "已电话沟通，等待二面。");
 });
 
+test("saves a follow-up date as an ISO datetime at 09:00 local time", async () => {
+  let apps = [
+    makeApplication({ id: 1, status: "saved", next_follow_up_at: null }),
+  ];
+  mocks.get.mockImplementation(async (url: string) =>
+    url === "/applications" ? { data: pageOf(apps) } : { data: {} },
+  );
+  mocks.patch.mockImplementation(
+    async (_url: string, body: { next_follow_up_at?: string | null }) => {
+      apps = apps.map((app) =>
+        app.id === 1 && "next_follow_up_at" in body
+          ? { ...app, next_follow_up_at: body.next_follow_up_at ?? null }
+          : app,
+      );
+      return { data: apps[0] };
+    },
+  );
+
+  await renderPage();
+
+  await act(async () => {
+    fireEvent.change(byTestId<HTMLInputElement>("follow-up-1")!, {
+      target: { value: "2030-05-20" },
+    });
+    await Promise.resolve();
+  });
+  await act(async () => {
+    byTestId<HTMLButtonElement>("save-follow-up-1")!.click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(mocks.patch).toHaveBeenCalledWith("/applications/1", {
+    next_follow_up_at: new Date(2030, 4, 20, 9, 0, 0, 0).toISOString(),
+  });
+  // Saved locally: the upcoming cue renders without a reload.
+  expect(byTestId("follow-up-upcoming-1")!.textContent).toContain(
+    "跟进：2030-05-20",
+  );
+});
+
+test("clearing the follow-up date sends an explicit null", async () => {
+  let apps = [
+    makeApplication({
+      id: 1,
+      status: "saved",
+      next_follow_up_at: "2030-05-20T01:00:00Z",
+    }),
+  ];
+  mocks.get.mockImplementation(async (url: string) =>
+    url === "/applications" ? { data: pageOf(apps) } : { data: {} },
+  );
+  mocks.patch.mockImplementation(
+    async (_url: string, body: { next_follow_up_at?: string | null }) => {
+      apps = apps.map((app) =>
+        app.id === 1 && "next_follow_up_at" in body
+          ? { ...app, next_follow_up_at: body.next_follow_up_at ?? null }
+          : app,
+      );
+      return { data: apps[0] };
+    },
+  );
+
+  await renderPage();
+
+  await act(async () => {
+    fireEvent.change(byTestId<HTMLInputElement>("follow-up-1")!, {
+      target: { value: "" },
+    });
+    await Promise.resolve();
+  });
+  await act(async () => {
+    byTestId<HTMLButtonElement>("save-follow-up-1")!.click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(mocks.patch).toHaveBeenCalledWith("/applications/1", {
+    next_follow_up_at: null,
+  });
+});
+
+test("flags an overdue follow-up and shows the upcoming date otherwise", async () => {
+  serveApplications([
+    makeApplication({
+      id: 1,
+      status: "saved",
+      next_follow_up_at: "2020-01-01T01:00:00Z",
+    }),
+    makeApplication({
+      id: 2,
+      status: "saved",
+      next_follow_up_at: "2030-05-20T01:00:00Z",
+    }),
+  ]);
+
+  await renderPage();
+
+  expect(byTestId("follow-up-overdue-1")).not.toBeNull();
+  expect(byTestId("follow-up-overdue-1")!.textContent).toContain("已到跟进时间");
+  expect(byTestId("follow-up-overdue-2")).toBeNull();
+  expect(byTestId("follow-up-upcoming-2")!.textContent).toContain(
+    "跟进：2030-05-20",
+  );
+});
+
 test("prepares an application and shows the returned materials", async () => {
   let apps = [makeApplication({ id: 1, status: "saved" })];
   mocks.get.mockImplementation(async (url: string) =>

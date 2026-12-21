@@ -5,16 +5,16 @@
  * stat tiles (简历 / 岗位 / 匹配 / 投递) plus a single "建议下一步" callout that
  * points at the most useful next action.
  *
- * Counts are read from the existing paginated API clients using `limit=1` and
- * the response `total` — never a full page fetch. Every call degrades
- * independently: a failure collapses that one tile to "—" instead of erroring
- * or blocking the rest of the page.
+ * Counts are read from the existing paginated API clients and their response
+ * `total` (the applications call uses `limit=100` so it can also count due
+ * follow-ups). Every call degrades independently: a failure collapses that one
+ * tile to "—" instead of erroring or blocking the rest of the page.
  */
 
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
-import { listApplications } from "../api/applications";
+import { listApplications, type Application } from "../api/applications";
 import { listJobs, listSiteSessions } from "../api/crawler";
 import { listMatches } from "../api/matching";
 import Icon, { type IconName } from "../ui/Icon";
@@ -44,6 +44,21 @@ const EMPTY_COUNTS: OverviewCounts = {
 /** Render a count, or an em dash while unknown/loading/failed. */
 function displayCount(value: number | null): string {
   return value === null ? "—" : String(value);
+}
+
+/**
+ * Count applications whose follow-up reminder is due today or earlier (local
+ * time). Invalid/missing timestamps and failed fetches simply contribute zero.
+ */
+function countDueFollowUps(items: Application[]): number {
+  const endOfToday = new Date();
+  endOfToday.setHours(23, 59, 59, 999);
+  const limit = endOfToday.getTime();
+  return items.filter((item) => {
+    if (!item.next_follow_up_at) return false;
+    const when = new Date(item.next_follow_up_at).getTime();
+    return !Number.isNaN(when) && when <= limit;
+  }).length;
 }
 
 interface Tile {
@@ -102,6 +117,8 @@ export default function WorkspaceOverview({
 }: WorkspaceOverviewProps) {
   const [counts, setCounts] = useState<OverviewCounts>(EMPTY_COUNTS);
   const [loading, setLoading] = useState(true);
+  // Number of applications due for follow-up today or earlier; 0 hides the row.
+  const [followUps, setFollowUps] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -112,15 +129,24 @@ export default function WorkspaceOverview({
       listMatches({ limit: 1 })
         .then((page) => page.total)
         .catch(() => null),
-      listApplications({ limit: 1 })
-        .then((page) => page.total)
+      listApplications({ limit: 100 })
+        .then((page) => ({
+          total: page.total,
+          due: countDueFollowUps(page.items),
+        }))
         .catch(() => null),
       listSiteSessions()
         .then((sessions) => sessions.some((session) => session.status === "ready"))
         .catch(() => null),
-    ]).then(([jobs, matches, applications, hasReadySession]) => {
+    ]).then(([jobs, matches, applicationsPage, hasReadySession]) => {
       if (cancelled) return;
-      setCounts({ jobs, matches, applications, hasReadySession });
+      setCounts({
+        jobs,
+        matches,
+        applications: applicationsPage?.total ?? null,
+        hasReadySession,
+      });
+      setFollowUps(applicationsPage?.due ?? 0);
       setLoading(false);
     });
     return () => {
@@ -193,6 +219,32 @@ export default function WorkspaceOverview({
           );
         })}
       </div>
+
+      {followUps > 0 ? (
+        <div
+          data-testid="follow-up-reminder"
+          className="jp-card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5"
+        >
+          <p className="flex min-w-0 items-center gap-2 text-sm font-semibold text-fg">
+            <span
+              className="h-2 w-2 shrink-0 rounded-full"
+              style={{ background: "rgb(var(--c-danger))" }}
+              aria-hidden
+            />
+            <span data-testid="follow-up-reminder-text">
+              有 {followUps} 个投递需要跟进
+            </span>
+          </p>
+          <Link
+            to="/applications"
+            data-testid="follow-up-reminder-cta"
+            className="jp-btn jp-btn-ghost jp-btn-sm shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+          >
+            查看投递看板
+            <Icon name="arrowRight" size={15} />
+          </Link>
+        </div>
+      ) : null}
 
       <div className="jp-card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
         <div className="min-w-0">
