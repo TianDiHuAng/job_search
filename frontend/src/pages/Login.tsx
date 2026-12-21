@@ -80,8 +80,13 @@ export default function Login() {
 
         <div className="relative mt-auto max-w-md py-12">
           <p className="jp-eyebrow text-accent">JOB SEARCH WORKSPACE</p>
-          <h1 className="mt-3 font-display text-4xl font-bold leading-[1.1] tracking-tight text-white xl:text-5xl">
-            JobPilot · 求职工作台
+          <h1 className="mt-3 font-display tracking-tight text-white">
+            <span className="block text-2xl font-bold leading-none text-white/70">
+              JobPilot
+            </span>
+            <span className="mt-2 block text-balance text-4xl font-bold leading-[1.12] xl:text-5xl">
+              求职工作台
+            </span>
           </h1>
           <p className="mt-4 text-sm leading-relaxed text-white/65">
             从简历解析到岗位匹配，再到投递跟踪，一站式打理你的求职旅程。

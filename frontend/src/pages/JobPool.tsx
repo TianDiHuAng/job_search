@@ -254,6 +254,56 @@ function verdictClass(verdict: string): string {
   }
 }
 
+/** Ring stroke color keyed to the match verdict (emerald/indigo/amber/slate). */
+function scoreRingColor(verdict: string): string {
+  switch (verdict) {
+    case "strong":
+      return "#059669";
+    case "good":
+      return "#4F46E5";
+    case "fair":
+      return "#D97706";
+    default:
+      return "#64748B";
+  }
+}
+
+/**
+ * Compact circular match-score gauge (0–100). Purely decorative: it exposes no
+ * text, so the surrounding badge's text stays exactly `匹配度 {score} · {label}`.
+ */
+function ScoreRing({ score, verdict }: { score: number; verdict: string }) {
+  const value = Number.isFinite(score) ? Math.max(0, Math.min(100, score)) : 0;
+  const radius = 15.5;
+  const circumference = 2 * Math.PI * radius;
+  const dash = (value / 100) * circumference;
+  const color = scoreRingColor(verdict);
+  return (
+    <span className="grid h-6 w-6 shrink-0 place-items-center" aria-hidden="true">
+      <svg viewBox="0 0 36 36" className="h-6 w-6 -rotate-90">
+        <circle
+          cx="18"
+          cy="18"
+          r={radius}
+          fill="none"
+          stroke="#E6E9F2"
+          strokeWidth="3.5"
+        />
+        <circle
+          cx="18"
+          cy="18"
+          r={radius}
+          fill="none"
+          stroke={color}
+          strokeWidth="3.5"
+          strokeLinecap="round"
+          strokeDasharray={`${dash} ${circumference}`}
+        />
+      </svg>
+    </span>
+  );
+}
+
 /** Keep the newest report when a job has reports for more than one resume. */
 function isNewerReport(candidate: MatchReport, current: MatchReport): boolean {
   if (candidate.updated_at && current.updated_at) {
@@ -852,7 +902,7 @@ export default function JobPool() {
   return (
     <div className="jp-page">
       <header className="jp-topbar">
-        <div className="jp-shell jp-topbar-inner">
+        <div className="jp-shell jp-topbar-inner flex-wrap">
           <div className="flex min-w-0 items-center gap-2.5">
             <Link
               to="/"
@@ -886,28 +936,26 @@ export default function JobPool() {
         ) : null}
 
         <section className="jp-card animate-rise p-5 sm:p-6">
-          <div
-            role="group"
-            aria-label="爬取站点"
-            className="flex flex-wrap items-center gap-2"
-          >
-            <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
-              爬取站点
-            </span>
-            {SUPPORTED_SITES.map((option) => {
-              const active = option.id === site;
-              return (
-                <button
-                  key={option.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => handleSelectSite(option.id)}
-                  className={active ? "jp-navlink jp-navlink-active" : "jp-navlink"}
-                >
-                  {option.label}
-                </button>
-              );
-            })}
+          <div>
+            <span className="jp-label">爬取站点</span>
+            <div role="group" aria-label="爬取站点" className="jp-seg">
+              {SUPPORTED_SITES.map((option) => {
+                const active = option.id === site;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => handleSelectSite(option.id)}
+                    className={
+                      active ? "jp-seg-item jp-seg-item-active" : "jp-seg-item"
+                    }
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="jp-divider" />
@@ -1241,7 +1289,10 @@ export default function JobPool() {
                           data-testid={`match-badge-${job.id}`}
                           className={`jp-badge ${verdictClass(report.verdict)}`}
                         >
-                          匹配度 {report.score} · {verdictLabel(report.verdict)}
+                          <ScoreRing score={report.score} verdict={report.verdict} />
+                          <span>
+                            匹配度 {report.score} · {verdictLabel(report.verdict)}
+                          </span>
                         </span>
                       ) : null}
                       <button

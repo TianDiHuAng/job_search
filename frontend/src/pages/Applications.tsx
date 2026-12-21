@@ -215,7 +215,7 @@ export default function Applications() {
             还没有投递记录，去岗位池点击“准备投递”即可加入看板。
           </div>
         ) : (
-          <div className="flex gap-4 overflow-x-auto pb-4">
+          <div className="flex snap-x animate-rise gap-4 overflow-x-auto pb-4">
             {STATUS_COLUMNS.map((column) => {
               const columnItems = board.filter(
                 (application) => application.status === column.status,
@@ -224,7 +224,7 @@ export default function Applications() {
                 <section
                   key={column.status}
                   data-testid={`column-${column.status}`}
-                  className="flex w-72 shrink-0 flex-col rounded-2xl border border-line bg-white/70 shadow-card"
+                  className="flex w-72 shrink-0 snap-start flex-col rounded-2xl border border-line bg-white/70 shadow-card"
                 >
                   <h2 className="flex items-center justify-between gap-2 border-b border-line px-4 py-3 font-display text-sm font-bold tracking-tight text-ink">
                     <span>{column.label}</span>

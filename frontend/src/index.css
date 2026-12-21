@@ -35,7 +35,7 @@
   .jp-topbar { @apply sticky top-0 z-40 border-b border-line/80 bg-white/80 backdrop-blur-xl; }
   .jp-brand { @apply flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-ink; }
   .jp-brand-mark { @apply grid h-8 w-8 place-items-center rounded-xl bg-brand text-white shadow-[0_8px_20px_-8px_rgba(79,70,229,.9)]; }
-  .jp-navlink { @apply inline-flex items-center rounded-full px-3.5 py-2 text-sm font-medium text-slate-600 transition hover:bg-brand-50 hover:text-brand-600; }
+  .jp-navlink { @apply inline-flex items-center rounded-full px-3.5 py-2 text-sm font-medium text-slate-600 transition hover:bg-brand-50 hover:text-brand-600 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/20; }
   .jp-navlink-active { @apply bg-brand-50 text-brand-600; }
 
   .jp-card { @apply rounded-2xl border border-line bg-white shadow-card transition duration-200; }
@@ -57,6 +57,11 @@
   .jp-badge-good { @apply bg-brand-50 text-brand-600 ring-brand/20; }
   .jp-badge-fair { @apply bg-amber/10 text-amber-700 ring-amber/30; }
   .jp-badge-weak { @apply bg-slate-100 text-slate-500 ring-slate-200; }
+
+  /* Segmented control: a label sits above one pill group. */
+  .jp-seg { @apply inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-line bg-porcelain/70 p-1; }
+  .jp-seg-item { @apply inline-flex items-center whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium text-slate-600 transition hover:bg-white/80 hover:text-brand-600 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/20; }
+  .jp-seg-item-active { @apply bg-white text-brand-600 shadow-sm ring-1 ring-inset ring-brand/15; }
 
   .jp-chip { @apply inline-flex items-center rounded-lg bg-porcelain px-2.5 py-1 text-xs font-medium text-slate-600 ring-1 ring-inset ring-line; }
   .jp-eyebrow { @apply text-xs font-semibold uppercase tracking-[.2em] text-brand-600; }
