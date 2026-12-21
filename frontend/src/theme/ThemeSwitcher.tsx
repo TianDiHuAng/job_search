@@ -9,7 +9,7 @@ export default function ThemeSwitcher() {
   const current = THEMES.find((option) => option.id === theme) ?? THEMES[0];
 
   return (
-    <div className="fixed bottom-4 right-4 z-50" data-testid="theme-switcher">
+    <div className="jp-utility fixed bottom-4 right-4 z-50" data-testid="theme-switcher">
       {open ? (
         <div className="jp-card w-[212px] p-2.5 shadow-lift">
           <div className="mb-2 flex items-center justify-between px-1">

@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import api from "../api/client";
 import { useTheme } from "../theme/ThemeContext";
 import { THEMES } from "../theme/theme";
+import Icon, { type IconName } from "../ui/Icon";
 import { useToast } from "../ui/Toast";
 
 interface Command {
@@ -11,6 +12,7 @@ interface Command {
   label: string;
   hint: string;
   keywords: string;
+  icon: IconName;
   run: () => void | Promise<void>;
 }
 
@@ -31,15 +33,16 @@ export default function CommandPalette() {
       navigate(path);
     };
     const routes: Command[] = [
-      { id: "resumes", label: "我的简历", hint: "跳转", keywords: "resume 简历 首页", run: go("/") },
-      { id: "jobs", label: "岗位池", hint: "跳转", keywords: "jobs 岗位 爬取 匹配", run: go("/jobs") },
-      { id: "applications", label: "投递看板", hint: "跳转", keywords: "applications 看板 投递", run: go("/applications") },
-      { id: "settings", label: "LLM 设置", hint: "跳转", keywords: "settings llm 设置 模型", run: go("/settings") },
+      { id: "resumes", label: "我的简历", hint: "跳转", keywords: "resume 简历 首页", icon: "resume", run: go("/") },
+      { id: "jobs", label: "岗位池", hint: "跳转", keywords: "jobs 岗位 爬取 匹配", icon: "jobs", run: go("/jobs") },
+      { id: "applications", label: "投递看板", hint: "跳转", keywords: "applications 看板 投递", icon: "board", run: go("/applications") },
+      { id: "settings", label: "LLM 设置", hint: "跳转", keywords: "settings llm 设置 模型", icon: "settings", run: go("/settings") },
       {
         id: "new-resume",
         label: "新建简历",
         hint: "动作",
         keywords: "new resume create 新建 创建 简历",
+        icon: "plus",
         run: async () => {
           setOpen(false);
           try {
@@ -58,6 +61,7 @@ export default function CommandPalette() {
       label: `主题：${theme.label}`,
       hint: theme.hint,
       keywords: `theme 主题 ${theme.id} ${theme.label}`,
+      icon: "sparkles",
       run: () => {
         setTheme(theme.id);
         setOpen(false);
@@ -119,7 +123,7 @@ export default function CommandPalette() {
         ref={triggerRef}
         type="button"
         onClick={() => setOpen(true)}
-        className="jp-btn jp-btn-ghost fixed bottom-4 left-4 z-50 gap-2 px-3 py-2 text-xs shadow-lift"
+        className="jp-btn jp-btn-ghost jp-utility fixed bottom-4 left-4 z-50 gap-2 px-3 py-2 text-xs shadow-lift"
         aria-label="打开命令面板"
       >
         <span className="font-mono">⌘K</span>
@@ -194,7 +198,10 @@ export default function CommandPalette() {
                         color: "rgb(var(--c-fg))",
                       }}
                     >
-                      <span>{command.label}</span>
+                      <span className="flex items-center gap-2.5">
+                        <Icon name={command.icon} size={15} />
+                        <span>{command.label}</span>
+                      </span>
                       <span className="text-[11px]" style={{ color: "rgb(var(--c-muted))" }}>
                         {command.hint}
                       </span>

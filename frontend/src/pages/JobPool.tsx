@@ -15,6 +15,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { prepareApplication } from "../api/applications";
 import Marquee from "../fx/Marquee";
 import Reveal from "../fx/Reveal";
+import Icon from "../ui/Icon";
 import Skeleton from "../ui/Skeleton";
 import { useToast } from "../ui/Toast";
 
@@ -1349,6 +1350,7 @@ export default function JobPool() {
                 disabled={creating}
                 className="jp-btn jp-btn-primary"
               >
+                <Icon name="play" size={16} />
                 {creating ? "创建中…" : "开始爬取"}
               </button>
             </div>
@@ -1441,6 +1443,7 @@ export default function JobPool() {
                 disabled={batchBusy || !jobsPage || jobsPage.items.length === 0}
                 className="jp-btn jp-btn-primary jp-btn-sm"
               >
+                <Icon name="sparkles" size={15} />
                 {batchBusy ? "批量匹配中…" : "批量匹配"}
               </button>
               <span className="text-sm font-medium text-muted">共 {total} 个岗位</span>

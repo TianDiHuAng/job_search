@@ -26,6 +26,7 @@ import {
 import { Brand } from "../components/Brand";
 import Reveal from "../fx/Reveal";
 import TiltCard from "../fx/TiltCard";
+import Icon from "../ui/Icon";
 import Skeleton from "../ui/Skeleton";
 import { useToast } from "../ui/Toast";
 
@@ -195,6 +196,7 @@ export default function Applications() {
           </div>
           <div className="flex items-center gap-2">
             <Link to="/jobs" className="jp-navlink">
+              <Icon name="jobs" size={15} className="mr-1.5" />
               岗位池
             </Link>
           </div>
@@ -372,6 +374,7 @@ export default function Applications() {
                                 disabled={busy}
                                 className="jp-btn jp-btn-ghost jp-btn-sm"
                               >
+                                <Icon name="clipboard" size={14} />
                                 保存备注
                               </button>
                               <button
@@ -381,6 +384,7 @@ export default function Applications() {
                                 disabled={busy}
                                 className="jp-btn jp-btn-primary jp-btn-sm"
                               >
+                                <Icon name="send" size={14} />
                                 {busy ? "准备中…" : "准备投递"}
                               </button>
                               {jobUrl ? (
@@ -391,6 +395,7 @@ export default function Applications() {
                                   rel="noopener noreferrer"
                                   className="jp-btn jp-btn-ghost jp-btn-sm"
                                 >
+                                  <Icon name="external" size={14} />
                                   打开岗位
                                 </a>
                               ) : (
@@ -399,6 +404,7 @@ export default function Applications() {
                                   aria-disabled="true"
                                   className="jp-btn jp-btn-ghost jp-btn-sm cursor-not-allowed opacity-50"
                                 >
+                                  <Icon name="external" size={14} />
                                   打开岗位
                                 </span>
                               )}

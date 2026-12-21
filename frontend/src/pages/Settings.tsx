@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 
 import api from "../api/client";
+import ThemePicker from "../theme/ThemePicker";
 import { Brand } from "../components/Brand";
 import Reveal from "../fx/Reveal";
 
@@ -247,6 +248,9 @@ export default function Settings() {
             </form>
           )}
         </div>
+        </Reveal>
+        <Reveal delay={120} className="mt-6">
+          <ThemePicker />
         </Reveal>
       </main>
     </div>

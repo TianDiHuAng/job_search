@@ -10,6 +10,7 @@ import {
 
 import {
   applyTheme,
+  DEFAULT_THEME,
   isThemeId,
   readStoredTheme,
   THEME_STORAGE_KEY,
@@ -21,7 +22,10 @@ interface ThemeContextValue {
   setTheme: (theme: ThemeId) => void;
 }
 
-const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
+const ThemeContext = createContext<ThemeContextValue>({
+  theme: DEFAULT_THEME,
+  setTheme: () => {},
+});
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<ThemeId>(() => {
@@ -49,9 +53,5 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 }
 
 export function useTheme(): ThemeContextValue {
-  const value = useContext(ThemeContext);
-  if (!value) {
-    throw new Error("useTheme must be used within a ThemeProvider");
-  }
-  return value;
+  return useContext(ThemeContext);
 }

@@ -6,6 +6,7 @@ import { useAuth } from "../auth/AuthContext";
 import { Brand } from "../components/Brand";
 import Marquee from "../fx/Marquee";
 import Reveal from "../fx/Reveal";
+import Icon from "../ui/Icon";
 import Skeleton from "../ui/Skeleton";
 import type { Resume, ResumeListItem, ResumeParseResult } from "../types/resume";
 
@@ -148,15 +149,19 @@ export default function ResumeList() {
           <div className="flex flex-wrap items-center justify-end gap-1.5">
             <span className="jp-chip mr-1 hidden sm:inline-flex">{user?.email}</span>
             <Link to="/jobs" className="jp-navlink">
+              <Icon name="jobs" size={15} className="mr-1.5" />
               岗位池
             </Link>
             <Link to="/applications" className="jp-navlink">
+              <Icon name="board" size={15} className="mr-1.5" />
               投递看板
             </Link>
             <Link to="/settings" className="jp-navlink">
+              <Icon name="settings" size={15} className="mr-1.5" />
               LLM 设置
             </Link>
             <button type="button" onClick={logout} className="jp-btn jp-btn-ghost jp-btn-sm ml-1">
+              <Icon name="logout" size={14} />
               退出登录
             </button>
           </div>
@@ -185,6 +190,7 @@ export default function ResumeList() {
                 disabled={creating}
                 className="jp-btn jp-btn-primary"
               >
+                <Icon name="plus" size={16} />
                 {creating ? "新建中…" : "新建简历"}
               </button>
             </div>
