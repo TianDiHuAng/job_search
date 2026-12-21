@@ -140,12 +140,12 @@ export default function Login() {
           <span className="jp-chip">求职工作台 · v0.8</span>
         </header>
 
-        <div className="grid flex-1 items-center gap-10 py-10 lg:grid-cols-[1.12fr_0.88fr] lg:gap-14">
-          <section>
+        <div className="grid min-w-0 flex-1 items-center gap-10 py-10 lg:grid-cols-[1.12fr_0.88fr] lg:gap-14">
+          <section className="min-w-0">
             <Reveal>
               <p className="jp-eyebrow">JOB SEARCH WORKSPACE</p>
               <h1 className="jp-giant mt-4">
-                <span className="block">让每一次投递</span>
+                <span className="block whitespace-nowrap">让每一次投递</span>
                 <span className="jp-gradient-text block">都更有把握</span>
               </h1>
               <p className="mt-5 max-w-lg text-base leading-relaxed" style={{ color: "rgb(var(--c-muted))" }}>
@@ -173,7 +173,7 @@ export default function Login() {
             </Reveal>
           </section>
 
-          <Reveal delay={160} className="w-full justify-self-center lg:justify-self-end">
+          <Reveal delay={160} className="w-full min-w-0 justify-self-center lg:justify-self-end">
             <div className="w-full max-w-sm">
               <div className="mb-6 flex items-center lg:hidden">
                 <Brand />

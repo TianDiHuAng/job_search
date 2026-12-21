@@ -277,7 +277,7 @@
   }
   .jp-shine:hover::after { transform: translateX(130%); }
 
-  .jp-marquee { overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); }
+  .jp-marquee { overflow: hidden; max-width: 100%; -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); }
   .jp-marquee-track { display: flex; width: max-content; gap: 2rem; animation: jp-marquee 26s linear infinite; }
 
   .jp-float { animation: jp-float 9s ease-in-out infinite; }
@@ -315,7 +315,9 @@
     font-weight: 700;
     letter-spacing: -.045em;
     line-height: .92;
-    font-size: clamp(3rem, 9vw, 7.5rem);
+    font-size: clamp(2.6rem, 7vw, 6rem);
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
 
   /* Oversized, low-opacity editorial word sitting behind a page hero. */
