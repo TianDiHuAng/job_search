@@ -94,6 +94,18 @@ function persistSite(site: string): void {
   }
 }
 
+/**
+ * Parse the `offset` query param into a non-negative integer page offset.
+ * Anything that is not a plain non-negative integer falls back to 0.
+ */
+function parseOffsetParam(value: string | null): number {
+  if (value === null) return 0;
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed)) return 0;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) ? parsed : 0;
+}
+
 /** Real capability labels reused as a thin editorial marquee rail. */
 const CAPABILITY_RAIL = ["简历解析", "岗位抓取", "智能匹配", "定制素材", "投递看板"];
 
@@ -683,7 +695,18 @@ export default function JobPool() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { push } = useToast();
 
-  const [site, setSite] = useState<string>(() => readStoredSite());
+  // One-shot initial filter state read from the URL. Only the first render's
+  // values feed the useState initializers below; later URL changes (e.g. the
+  // browser back/forward buttons) are intentionally NOT copied back into form
+  // state, so typed-but-unsubmitted input is never clobbered and a URL write
+  // can never trigger an extra fetch. All writes go through `syncFiltersToUrl`,
+  // which uses `setSearchParams(..., { replace: true })` to keep the address
+  // bar in sync without adding history entries or reload loops.
+  const urlSiteParam = searchParams.get("site");
+  const urlSite = isSupportedSite(urlSiteParam) ? urlSiteParam : null;
+  const urlOffset = parseOffsetParam(searchParams.get("offset"));
+
+  const [site, setSite] = useState<string>(() => urlSite ?? readStoredSite());
   const [sessions, setSessions] = useState<SiteSession[] | null>(null);
   const [prefsLoaded, setPrefsLoaded] = useState(false);
   const [loginFlow, setLoginFlow] = useState<LoginFlow | null>(null);
@@ -707,11 +730,11 @@ export default function JobPool() {
 
   const [jobsPage, setJobsPage] = useState<JobPage | null>(null);
   const [jobsLoading, setJobsLoading] = useState(true);
-  const [offset, setOffset] = useState(0);
-  const [filterSite, setFilterSite] = useState("");
-  const [filterTitle, setFilterTitle] = useState("");
-  const [filterCompany, setFilterCompany] = useState("");
-  const [filterLocation, setFilterLocation] = useState("");
+  const [offset, setOffset] = useState(urlOffset);
+  const [filterSite, setFilterSite] = useState(urlSite ?? "");
+  const [filterTitle, setFilterTitle] = useState(() => searchParams.get("title") ?? "");
+  const [filterCompany, setFilterCompany] = useState(() => searchParams.get("company") ?? "");
+  const [filterLocation, setFilterLocation] = useState(() => searchParams.get("location") ?? "");
 
   // M4 matching: latest report per job id, per-job busy flags, and UI state.
   const [matches, setMatches] = useState<Record<number, MatchReport>>({});
@@ -801,7 +824,8 @@ export default function JobPool() {
           setError("初始化数据加载失败，请刷新重试。");
         }
       });
-    void loadJobs(0);
+    // Seed the list from the URL (site/title/company/location/offset) once.
+    void loadJobs(urlOffset);
     return () => {
       cancelled = true;
     };
@@ -1025,6 +1049,48 @@ export default function JobPool() {
     }
   }
 
+  /**
+   * Mirror the current filter state into the URL query with `replace: true`,
+   * preserving unrelated params (e.g. a pending `intent`) and omitting empty
+   * values (and a zero offset). A pure write: it never triggers a fetch, so it
+   * cannot create a reload loop.
+   */
+  function syncFiltersToUrl(next: {
+    site?: string;
+    title?: string;
+    company?: string;
+    location?: string;
+    offset?: number;
+  }): void {
+    const params = new URLSearchParams(searchParams);
+    const assign = (key: string, value: string) => {
+      const trimmed = value.trim();
+      if (trimmed) params.set(key, trimmed);
+      else params.delete(key);
+    };
+    if (next.site !== undefined) assign("site", next.site);
+    if (next.title !== undefined) assign("title", next.title);
+    if (next.company !== undefined) assign("company", next.company);
+    if (next.location !== undefined) assign("location", next.location);
+    if (next.offset !== undefined) {
+      if (next.offset > 0) params.set("offset", String(next.offset));
+      else params.delete("offset");
+    }
+    setSearchParams(params, { replace: true });
+  }
+
+  /** Reload one page and mirror the new offset into the URL. */
+  function goToOffset(nextOffset: number): void {
+    void loadJobs(nextOffset);
+    syncFiltersToUrl({
+      site: filterSite,
+      title: filterTitle,
+      company: filterCompany,
+      location: filterLocation,
+      offset: nextOffset,
+    });
+  }
+
   function handleSelectSite(nextSite: string) {
     if (nextSite === site) return;
     streamAbort.current?.abort();
@@ -1042,6 +1108,13 @@ export default function JobPool() {
     setTask(null);
     void refreshSessions(nextSite);
     void loadJobs(0, { site: nextSite });
+    syncFiltersToUrl({
+      site: nextSite,
+      title: filterTitle,
+      company: filterCompany,
+      location: filterLocation,
+      offset: 0,
+    });
   }
 
   async function handleBeginLogin() {
@@ -1078,6 +1151,13 @@ export default function JobPool() {
   function handleFilterSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void loadJobs(0);
+    syncFiltersToUrl({
+      site: filterSite,
+      title: filterTitle,
+      company: filterCompany,
+      location: filterLocation,
+      offset: 0,
+    });
   }
 
   const pagesCompleted = task ? numberFrom(task.progress?.pages_completed) : 0;
@@ -1634,7 +1714,17 @@ export default function JobPool() {
             <select
               aria-label="岗位站点"
               value={filterSite}
-              onChange={(event) => setFilterSite(event.target.value)}
+              onChange={(event) => {
+                const nextSite = event.target.value;
+                setFilterSite(nextSite);
+                syncFiltersToUrl({
+                  site: nextSite,
+                  title: filterTitle,
+                  company: filterCompany,
+                  location: filterLocation,
+                  offset,
+                });
+              }}
               className="jp-input"
             >
               <option value="">全部站点</option>
@@ -1703,7 +1793,7 @@ export default function JobPool() {
           <div className="mt-5 flex items-center justify-between text-sm text-muted">
             <button
               type="button"
-              onClick={() => void loadJobs(Math.max(0, offset - PAGE_SIZE))}
+              onClick={() => goToOffset(Math.max(0, offset - PAGE_SIZE))}
               disabled={offset <= 0}
               className="jp-btn jp-btn-ghost jp-btn-sm"
             >
@@ -1714,7 +1804,7 @@ export default function JobPool() {
             </span>
             <button
               type="button"
-              onClick={() => void loadJobs(offset + PAGE_SIZE)}
+              onClick={() => goToOffset(offset + PAGE_SIZE)}
               disabled={offset + PAGE_SIZE >= total}
               className="jp-btn jp-btn-ghost jp-btn-sm"
             >

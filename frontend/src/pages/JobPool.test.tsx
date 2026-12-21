@@ -1205,3 +1205,100 @@ test("does not crawl from the intent when the site session is not ready", async 
   const location = container.querySelector('[data-testid="location"]')?.textContent ?? "";
   expect(location).toBe("/jobs");
 });
+
+// ---------------------------------------------------------------------------
+// M9 URL <-> filter synchronization
+// ---------------------------------------------------------------------------
+
+test("seeds filter state and the job query from the URL on mount", async () => {
+  installApi({ jobsPage: pageWithJobs([makeJob({ id: 1 })]) });
+
+  await renderPage(
+    "/jobs?site=liepin&title=Go&company=Acme&location=%E5%8C%97%E4%BA%AC&offset=2",
+  );
+
+  // The selected crawl site reflects the URL.
+  const liepinButton = maybeButton("猎聘");
+  expect(liepinButton).toBeTruthy();
+  expect(liepinButton!.getAttribute("aria-pressed")).toBe("true");
+  // The manual 岗位站点 filter mirrors it so the list stays scoped.
+  const select = container.querySelector<HTMLSelectElement>(
+    'select[aria-label="岗位站点"]',
+  );
+  expect(select?.value).toBe("liepin");
+  // The filter inputs reflect the URL values.
+  expect(inputByLabel("岗位关键词").value).toBe("Go");
+  expect(inputByLabel("公司").value).toBe("Acme");
+  expect(inputByLabel("城市").value).toBe("北京");
+  // listJobs is queried with every URL filter, including the offset.
+  const jobCall = mocks.get.mock.calls.filter(([url]) => url === "/jobs").pop();
+  expect(jobCall?.[1]?.params).toMatchObject({
+    site: "liepin",
+    title: "Go",
+    company: "Acme",
+    location: "北京",
+    offset: 2,
+  });
+});
+
+test("applying filters writes them into the URL query", async () => {
+  installApi({ jobsPage: pageWithJobs([makeJob({ id: 1 })]) });
+
+  await renderPage();
+
+  act(() => {
+    fireEvent.change(inputByLabel("岗位关键词"), { target: { value: "Go" } });
+    fireEvent.change(inputByLabel("公司"), { target: { value: "Acme" } });
+    fireEvent.change(inputByLabel("城市"), { target: { value: "北京" } });
+  });
+
+  await act(async () => {
+    button("筛选").click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  const location = container.querySelector('[data-testid="location"]')?.textContent ?? "";
+  const search = decodeURIComponent(location);
+  expect(search).toContain("title=Go");
+  expect(search).toContain("company=Acme");
+  expect(search).toContain("location=北京");
+});
+
+test("pagination writes the offset into the URL query", async () => {
+  installApi({
+    jobsPage: { items: [makeJob({ id: 1 })], total: 25, limit: 10, offset: 0 },
+  });
+
+  await renderPage();
+
+  await act(async () => {
+    button("下一页").click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  const location = container.querySelector('[data-testid="location"]')?.textContent ?? "";
+  expect(location).toContain("offset=10");
+  const jobCall = mocks.get.mock.calls.filter(([url]) => url === "/jobs").pop();
+  expect(jobCall?.[1]?.params?.offset).toBe(10);
+});
+
+test("site switch updates site in the URL while keeping other filter params", async () => {
+  installApi({ sessions: SITE_SESSIONS });
+
+  await renderPage("/jobs?title=Go&company=Acme&location=%E5%8C%97%E4%BA%AC");
+
+  await act(async () => {
+    maybeButton("猎聘")!.click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  const location = container.querySelector('[data-testid="location"]')?.textContent ?? "";
+  const search = decodeURIComponent(location);
+  expect(search).toContain("site=liepin");
+  expect(search).toContain("title=Go");
+  expect(search).toContain("company=Acme");
+  expect(search).toContain("location=北京");
+});
