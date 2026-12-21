@@ -6,6 +6,7 @@ import { Brand, BrandMark } from "../components/Brand";
 import Marquee from "../fx/Marquee";
 import Reveal from "../fx/Reveal";
 import ShaderBackdrop from "../fx/ShaderBackdrop";
+import { useTheme } from "../theme/ThemeContext";
 import TiltCard from "../fx/TiltCard";
 
 const capabilities = ["简历解析", "岗位抓取", "智能匹配", "定制简历", "招呼语生成", "投递看板", "复盘追踪"];
@@ -93,6 +94,8 @@ function TrustPanel() {
 }
 
 export default function Register() {
+  const { theme } = useTheme();
+  const liquidBackdrop = ["aurora", "neon", "chrome", "crt"].includes(theme);
   const { user, register } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
@@ -120,7 +123,7 @@ export default function Register() {
 
   return (
     <div className="relative min-h-screen overflow-hidden">
-      <ShaderBackdrop />
+      {liquidBackdrop ? <ShaderBackdrop /> : null}
       <div className="pointer-events-none absolute inset-0 jp-hero-grid opacity-40" aria-hidden />
 
       <div className="relative z-10 mx-auto flex min-h-screen w-full max-w-7xl flex-col px-5 py-6 sm:px-8">

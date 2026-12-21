@@ -3,7 +3,6 @@ import { Link, Navigate, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../auth/AuthContext";
 import { Brand, BrandMark } from "../components/Brand";
-import Marquee from "../fx/Marquee";
 import Parallax from "../fx/Parallax";
 import ShaderBackdrop from "../fx/ShaderBackdrop";
 import Reveal from "../fx/Reveal";
@@ -57,6 +56,7 @@ function PreviewCluster({ theme }: { theme: string }) {
 export default function Login() {
   const { user, login } = useAuth();
   const { theme } = useTheme();
+  const liquidBackdrop = ["aurora", "neon", "chrome", "crt"].includes(theme);
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -83,7 +83,7 @@ export default function Login() {
 
   return (
     <div className="relative min-h-screen overflow-hidden">
-      <ShaderBackdrop />
+      {liquidBackdrop ? <ShaderBackdrop /> : null}
       <div className="pointer-events-none absolute inset-0 jp-hero-grid opacity-40" aria-hidden />
 
       <div className="relative z-10 mx-auto flex min-h-screen w-full max-w-7xl flex-col px-5 py-6 sm:px-8">
@@ -106,17 +106,12 @@ export default function Login() {
             </Reveal>
 
             <Reveal delay={120}>
-              <div className="mt-7">
-                <Marquee duration={30}>
-                  {capabilities.map((item) => (
-                    <span key={item} className="flex items-center gap-8">
-                      <span className="font-display text-sm font-semibold tracking-tight" style={{ color: "rgb(var(--c-fg))" }}>
-                        {item}
-                      </span>
-                      <span className="h-1 w-1 rounded-full" style={{ background: "rgb(var(--c-primary))" }} />
-                    </span>
-                  ))}
-                </Marquee>
+              <div className="mt-7 flex max-w-lg flex-wrap gap-2">
+                {capabilities.map((item) => (
+                  <span key={item} className="jp-chip">
+                    {item}
+                  </span>
+                ))}
               </div>
             </Reveal>
 
