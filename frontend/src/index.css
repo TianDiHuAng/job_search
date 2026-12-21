@@ -537,6 +537,11 @@
 }
 [data-theme="chrome"] .jp-scanlines { opacity: .5; }
 
+@media (max-width: 640px) {
+  /* Keep fixed utility controls from covering page content on phones. */
+  body { padding-bottom: 4.75rem; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.001ms !important;

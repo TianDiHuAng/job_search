@@ -5,6 +5,7 @@ import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { AuthProvider } from "./auth/AuthContext";
 import CursorGlow from "./fx/CursorGlow";
+import CommandPalette from "./fx/CommandPalette";
 import ScrollProgress from "./fx/ScrollProgress";
 import { ThemeProvider } from "./theme/ThemeContext";
 import ThemeSwitcher from "./theme/ThemeSwitcher";
@@ -22,6 +23,7 @@ ReactDOM.createRoot(root).render(
         <AuthProvider>
           <App />
         </AuthProvider>
+        <CommandPalette />
       </BrowserRouter>
       <CursorGlow />
       <ScrollProgress />
