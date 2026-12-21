@@ -3,42 +3,105 @@ import { Link, Navigate, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../auth/AuthContext";
 import { Brand, BrandMark } from "../components/Brand";
+import Marquee from "../fx/Marquee";
+import ShaderBackdrop from "../fx/ShaderBackdrop";
+import Reveal from "../fx/Reveal";
+import TiltCard from "../fx/TiltCard";
 
-/** Small feature row used on the dark hero pane. */
-function Feature({
-  icon,
-  title,
-  description,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  description: string;
-}) {
+const capabilities = ["简历解析", "多站点抓取", "智能匹配", "定制简历", "招呼语生成", "投递看板", "复盘追踪"];
+
+function MiniScore({ score }: { score: number }) {
+  const radius = 20;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference * (1 - score / 100);
   return (
-    <li className="flex items-start gap-3 rounded-2xl p-3.5 jp-glass">
-      <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/10 text-accent ring-1 ring-inset ring-white/[0.15]">
-        {icon}
-      </span>
-      <span className="min-w-0">
-        <span className="block text-sm font-semibold text-white">{title}</span>
-        <span className="mt-0.5 block text-xs leading-relaxed text-white/60">
-          {description}
-        </span>
-      </span>
-    </li>
+    <svg viewBox="0 0 48 48" className="h-12 w-12" aria-hidden>
+      <circle cx="24" cy="24" r={radius} fill="none" stroke="rgb(var(--c-hairline))" strokeWidth="4" />
+      <circle
+        cx="24"
+        cy="24"
+        r={radius}
+        fill="none"
+        stroke="rgb(var(--c-primary))"
+        strokeWidth="4"
+        strokeLinecap="round"
+        strokeDasharray={circumference}
+        strokeDashoffset={offset}
+        transform="rotate(-90 24 24)"
+      />
+      <text x="24" y="28" textAnchor="middle" fontSize="11" fontWeight="700" fill="rgb(var(--c-fg))">
+        {score}
+      </text>
+    </svg>
   );
 }
 
-const iconProps = {
-  viewBox: "0 0 24 24",
-  fill: "none",
-  stroke: "currentColor",
-  strokeWidth: 1.7,
-  strokeLinecap: "round" as const,
-  strokeLinejoin: "round" as const,
-  className: "h-[18px] w-[18px]",
-  "aria-hidden": true,
-};
+function PreviewCluster() {
+  return (
+    <div className="relative mx-auto mt-10 hidden h-[290px] w-full max-w-xl md:block" aria-hidden>
+      <TiltCard className="jp-float absolute left-0 top-4 w-[280px]" max={7}>
+        <div className="jp-card p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-semibold" style={{ color: "rgb(var(--c-muted))" }}>
+                产品预览 · 岗位匹配
+              </p>
+              <p className="mt-2 font-display text-base font-bold">高级后端工程师</p>
+              <p className="mt-1 text-xs" style={{ color: "rgb(var(--c-muted))" }}>
+                星尘科技 · 上海 · 25-40K
+              </p>
+            </div>
+            <MiniScore score={88} />
+          </div>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {["Python", "SQL", "Redis"].map((tag) => (
+              <span key={tag} className="jp-chip">
+                {tag}
+              </span>
+            ))}
+          </div>
+        </div>
+      </TiltCard>
+
+      <TiltCard className="jp-float absolute right-2 top-0 w-[250px]" max={7} >
+        <div className="jp-card p-4" style={{ animationDelay: "-2s" }}>
+          <p className="text-[11px] font-semibold" style={{ color: "rgb(var(--c-muted))" }}>
+            产品预览 · 投递看板
+          </p>
+          <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+            {[
+              { label: "准备", value: "3" },
+              { label: "已投", value: "8" },
+              { label: "面试", value: "2" },
+            ].map((cell) => (
+              <div key={cell.label} className="jp-inset px-2 py-3">
+                <p className="font-display text-lg font-bold">{cell.value}</p>
+                <p className="mt-0.5 text-[10px]" style={{ color: "rgb(var(--c-muted))" }}>
+                  {cell.label}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </TiltCard>
+
+      <TiltCard className="jp-float absolute bottom-0 left-16 w-[330px]" max={6}>
+        <div className="jp-card p-4">
+          <p className="text-[11px] font-semibold" style={{ color: "rgb(var(--c-muted))" }}>
+            产品预览 · 定制招呼语
+          </p>
+          <p className="mt-2 text-sm leading-relaxed">
+            您好，我关注到贵司正在招聘后端工程师，我在 Python 与分布式系统方面…
+          </p>
+          <div className="mt-3 flex gap-2">
+            <span className="jp-btn jp-btn-primary jp-btn-sm jp-shine">复制</span>
+            <span className="jp-btn jp-btn-ghost jp-btn-sm">重新生成</span>
+          </div>
+        </div>
+      </TiltCard>
+    </div>
+  );
+}
 
 export default function Login() {
   const { user, login } = useAuth();
@@ -67,131 +130,113 @@ export default function Login() {
   }
 
   return (
-    <div className="jp-page grid lg:grid-cols-2">
-      {/* Left: immersive brand hero (desktop only). */}
-      <aside className="relative hidden overflow-hidden bg-ink p-10 lg:flex lg:flex-col xl:p-14 jp-hero-mesh">
-        <div className="pointer-events-none absolute inset-0 jp-hero-grid" aria-hidden="true" />
-        <div className="relative flex items-center justify-between">
-          <Brand className="text-white" wordmarkClassName="text-white" />
-          <span className="jp-chip border-white/[0.15] bg-white/10 text-white/70 ring-white/[0.15]">
-            求职工作台
-          </span>
+    <div className="relative min-h-screen overflow-hidden">
+      <ShaderBackdrop />
+      <div className="pointer-events-none absolute inset-0 jp-hero-grid opacity-40" aria-hidden />
+
+      <div className="relative z-10 mx-auto flex min-h-screen w-full max-w-7xl flex-col px-5 py-6 sm:px-8">
+        <header className="flex items-center justify-between">
+          <Brand />
+          <span className="jp-chip">求职工作台 · v0.8</span>
+        </header>
+
+        <div className="grid flex-1 items-center gap-10 py-10 lg:grid-cols-[1.12fr_0.88fr] lg:gap-14">
+          <section>
+            <Reveal>
+              <p className="jp-eyebrow">JOB SEARCH WORKSPACE</p>
+              <h1 className="jp-giant mt-4">
+                <span className="block">让每一次投递</span>
+                <span className="jp-gradient-text block">都更有把握</span>
+              </h1>
+              <p className="mt-5 max-w-lg text-base leading-relaxed" style={{ color: "rgb(var(--c-muted))" }}>
+                从简历解析、岗位抓取与匹配，到定制素材与投递看板——把求职这件事，收进一个可控的工作台。
+              </p>
+            </Reveal>
+
+            <Reveal delay={120}>
+              <div className="mt-7">
+                <Marquee duration={30}>
+                  {capabilities.map((item) => (
+                    <span key={item} className="flex items-center gap-8">
+                      <span className="font-display text-sm font-semibold tracking-tight" style={{ color: "rgb(var(--c-fg))" }}>
+                        {item}
+                      </span>
+                      <span className="h-1 w-1 rounded-full" style={{ background: "rgb(var(--c-primary))" }} />
+                    </span>
+                  ))}
+                </Marquee>
+              </div>
+            </Reveal>
+
+            <Reveal delay={200}>
+              <PreviewCluster />
+            </Reveal>
+          </section>
+
+          <Reveal delay={160} className="w-full justify-self-center lg:justify-self-end">
+            <div className="w-full max-w-sm">
+              <div className="mb-6 flex items-center lg:hidden">
+                <Brand />
+              </div>
+              <TiltCard max={3}>
+                <div className="jp-gradient-border p-[1px]">
+                  <div className="jp-card p-7 sm:p-8">
+                    <h2 className="font-display text-2xl font-bold tracking-tight">登录 JobPilot</h2>
+                    <p className="mt-1.5 text-sm" style={{ color: "rgb(var(--c-muted))" }}>
+                      登录后即可管理你的简历。
+                    </p>
+                    <form className="mt-7 space-y-4" onSubmit={handleSubmit}>
+                      <label className="block">
+                        <span className="jp-label">邮箱</span>
+                        <input
+                          type="email"
+                          required
+                          autoComplete="email"
+                          value={email}
+                          onChange={(event) => setEmail(event.target.value)}
+                          className="jp-input"
+                          placeholder="you@example.com"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="jp-label">密码</span>
+                        <input
+                          type="password"
+                          required
+                          autoComplete="current-password"
+                          value={password}
+                          onChange={(event) => setPassword(event.target.value)}
+                          className="jp-input"
+                          placeholder="请输入密码"
+                        />
+                      </label>
+                      {error ? <p className="text-sm" style={{ color: "rgb(var(--c-danger))" }}>{error}</p> : null}
+                      <button type="submit" disabled={submitting} className="jp-btn jp-btn-primary jp-shine w-full">
+                        {submitting ? "登录中…" : "登录"}
+                      </button>
+                    </form>
+                    <p className="mt-6 text-center text-sm" style={{ color: "rgb(var(--c-muted))" }}>
+                      还没有账号？{" "}
+                      <Link className="font-semibold underline-offset-4 hover:underline" style={{ color: "rgb(var(--c-primary))" }} to="/register">
+                        立即注册
+                      </Link>
+                    </p>
+                  </div>
+                </div>
+              </TiltCard>
+              <div className="mt-6 flex items-center justify-center gap-2 text-xs" style={{ color: "rgb(var(--c-faint))" }}>
+                <BrandMark className="h-5 w-5 rounded-md" />
+                专注每一步求职动作的一体化工作台
+              </div>
+            </div>
+          </Reveal>
         </div>
 
-        <div className="relative mt-auto max-w-md py-12">
-          <p className="jp-eyebrow text-accent">JOB SEARCH WORKSPACE</p>
-          <h1 className="mt-3 font-display tracking-tight text-white">
-            <span className="block text-2xl font-bold leading-none text-white/70">
-              JobPilot
-            </span>
-            <span className="mt-2 block text-balance text-4xl font-bold leading-[1.12] xl:text-5xl jp-gradient-text">
-              求职工作台
-            </span>
-          </h1>
-          <p className="mt-4 text-sm leading-relaxed text-white/70">
-            从简历解析到岗位匹配，再到投递跟踪，一站式打理你的求职旅程。
-          </p>
-
-          <ul className="mt-8 space-y-3">
-            <Feature
-              icon={
-                <svg {...iconProps}>
-                  <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" />
-                  <path d="M14 3v5h5M9 13h6M9 17h4" />
-                </svg>
-              }
-              title="简历解析"
-              description="上传 PDF / DOCX，自动结构化你的简历内容"
-            />
-            <Feature
-              icon={
-                <svg {...iconProps}>
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="m20 20-3.1-3.1M8.5 11h5M11 8.5v5" />
-                </svg>
-              }
-              title="岗位抓取与匹配"
-              description="多站点抓取岗位，结合技能与偏好给出匹配度"
-            />
-            <Feature
-              icon={
-                <svg {...iconProps}>
-                  <rect x="3" y="4" width="18" height="16" rx="2" />
-                  <path d="M3 9h18M8 4v16M12.5 13.5h4.5M12.5 17h3" />
-                </svg>
-              }
-              title="素材与投递看板"
-              description="一键生成招呼语与定制简历，投递进度尽收眼底"
-            />
-          </ul>
-        </div>
-
-        <div className="relative flex items-center gap-2 text-xs text-white/40">
-          <BrandMark className="h-6 w-6 rounded-lg bg-white/10 shadow-none" />
-          专注每一步求职动作的一体化工作台
-        </div>
-      </aside>
-
-      {/* Right: form pane. */}
-      <main className="flex items-center justify-center px-4 py-10 sm:px-6 lg:py-16">
-        <div className="w-full max-w-sm animate-rise">
-          <div className="mb-8 lg:hidden">
-            <Brand />
-            <p className="mt-3 jp-gradient-text font-display text-2xl font-bold tracking-tight">
-              求职工作台
-            </p>
-          </div>
-          <div className="jp-card p-7 sm:p-8">
-            <h1 className="font-display text-2xl font-bold tracking-tight text-fg">
-              登录 JobPilot
-            </h1>
-            <p className="mt-1.5 text-sm text-muted">登录后即可管理你的简历。</p>
-            <form className="mt-7 space-y-4" onSubmit={handleSubmit}>
-              <label className="block">
-                <span className="jp-label">邮箱</span>
-                <input
-                  type="email"
-                  required
-                  autoComplete="email"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  className="jp-input"
-                  placeholder="you@example.com"
-                />
-              </label>
-              <label className="block">
-                <span className="jp-label">密码</span>
-                <input
-                  type="password"
-                  required
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  className="jp-input"
-                  placeholder="请输入密码"
-                />
-              </label>
-              {error ? <p className="text-sm text-danger">{error}</p> : null}
-              <button
-                type="submit"
-                disabled={submitting}
-                className="jp-btn jp-btn-primary w-full"
-              >
-                {submitting ? "登录中…" : "登录"}
-              </button>
-            </form>
-            <p className="mt-6 text-center text-sm text-muted">
-              还没有账号？{" "}
-              <Link
-                className="font-semibold text-primary underline-offset-4 hover:text-accent hover:underline"
-                to="/register"
-              >
-                立即注册
-              </Link>
-            </p>
-          </div>
-        </div>
-      </main>
+        <footer className="flex items-center justify-between border-t pt-4 text-[11px]" style={{ borderColor: "var(--border)", color: "rgb(var(--c-faint))" }}>
+          <span>JobPilot · 自托管求职工作台</span>
+          <span>键盘、鼠标均可操作 · 尊重 reduced-motion</span>
+        </footer>
+      </div>
     </div>
   );
 }

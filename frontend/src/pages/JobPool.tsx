@@ -13,6 +13,9 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { Link, useNavigate } from "react-router-dom";
 
 import { prepareApplication } from "../api/applications";
+import Marquee from "../fx/Marquee";
+import Reveal from "../fx/Reveal";
+import TiltCard from "../fx/TiltCard";
 
 import {
   beginSiteLogin,
@@ -54,6 +57,9 @@ import {
 const PAGE_SIZE = 10;
 const MATERIAL_ERROR_FALLBACK = "生成失败，请稍后重试。";
 const PREPARE_ERROR_FALLBACK = "准备投递失败，请稍后重试。";
+
+/** Real capability labels reused as a thin editorial marquee rail. */
+const CAPABILITY_RAIL = ["简历解析", "岗位抓取", "智能匹配", "定制素材", "投递看板"];
 
 const SESSION_STATUS_LABELS: Record<string, string> = {
   needs_login: "需要登录",
@@ -901,8 +907,8 @@ export default function JobPool() {
 
   return (
     <div className="jp-page">
-      <header className="jp-topbar">
-        <div className="jp-shell jp-topbar-inner flex-wrap">
+      <header className="sticky top-3 z-40 mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8">
+        <div className="jp-card jp-island flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-2.5">
             <Link
               to="/"
@@ -915,15 +921,52 @@ export default function JobPool() {
               岗位池
             </span>
           </div>
-          {sessions ? (
-            <span className="jp-chip shrink-0">
-              {siteLabel}：{sessionStatusLabel}
-            </span>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            <Link to="/applications" className="jp-navlink">
+              投递看板
+            </Link>
+            {sessions ? (
+              <span className="jp-chip shrink-0">
+                {siteLabel}：{sessionStatusLabel}
+              </span>
+            ) : null}
+          </div>
         </div>
       </header>
 
       <main className="jp-shell space-y-6 py-8 sm:py-10">
+        <section className="relative overflow-hidden pb-1">
+          <span className="jp-bg-word" aria-hidden>
+            JOBS
+          </span>
+          <Reveal>
+            <div className="relative z-10">
+              <p className="jp-eyebrow">JOB POOL</p>
+              <h1 className="mt-3 font-display text-4xl font-bold tracking-tight text-fg sm:text-5xl lg:text-6xl">
+                岗位池
+              </h1>
+              <p className="mt-3 max-w-xl text-sm text-muted sm:text-base">
+                抓取岗位、设置偏好并查看匹配结果。
+              </p>
+            </div>
+          </Reveal>
+        </section>
+
+        <Reveal delay={70}>
+          <div className="border-y py-3" style={{ borderColor: "var(--border)" }}>
+            <Marquee duration={34}>
+              {CAPABILITY_RAIL.map((item) => (
+                <span key={item} className="flex items-center gap-8">
+                  <span className="font-display text-xs font-semibold uppercase tracking-[.2em] text-muted">
+                    {item}
+                  </span>
+                  <span className="h-1 w-1 rounded-full" style={{ background: "rgb(var(--c-primary))" }} />
+                </span>
+              ))}
+            </Marquee>
+          </div>
+        </Reveal>
+
         {error ? (
           <p role="alert" className="rounded-2xl border border-danger/30 bg-danger/10 p-3.5 text-sm font-medium text-danger">
             {error}
@@ -935,9 +978,10 @@ export default function JobPool() {
           </p>
         ) : null}
 
-        <section className="jp-card animate-rise p-5 sm:p-6">
-          <div>
-            <span className="jp-label">爬取站点</span>
+        <Reveal delay={120}>
+          <section className="jp-card p-5 sm:p-6">
+            <div>
+              <span className="jp-label">爬取站点</span>
             <div role="group" aria-label="爬取站点" className="jp-seg">
               {SUPPORTED_SITES.map((option) => {
                 const active = option.id === site;
@@ -995,9 +1039,11 @@ export default function JobPool() {
               {loginFlow.message ? `（${loginFlow.message}）` : ""}
             </p>
           ) : null}
-        </section>
+          </section>
+        </Reveal>
 
-        <section className="jp-card animate-rise p-5 sm:p-6">
+        <Reveal delay={160}>
+          <section className="jp-card p-5 sm:p-6">
           <h2 className="font-display text-lg font-bold tracking-tight text-fg">搜索与偏好</h2>
           <form className="mt-5 grid gap-4 sm:grid-cols-2" onSubmit={handleSavePreferences}>
             <label className="block">
@@ -1115,10 +1161,12 @@ export default function JobPool() {
               </button>
             </div>
           </form>
-        </section>
+          </section>
+        </Reveal>
 
         {task ? (
-          <section className="jp-card animate-rise p-5 sm:p-6" data-testid="task-panel">
+          <Reveal delay={200}>
+          <section className="jp-card p-5 sm:p-6" data-testid="task-panel">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <h2 className="font-display text-lg font-bold tracking-tight text-fg">任务进度</h2>
@@ -1129,11 +1177,11 @@ export default function JobPool() {
                 <div className="mt-4 grid grid-cols-2 gap-3 sm:max-w-xs">
                   <div className="jp-kpi">
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted">已完成页数</p>
-                    <p className="jp-kpi-value mt-1.5">{pagesCompleted}</p>
+                    <p className="jp-kpi-value mt-1.5 tabular-nums">{pagesCompleted}</p>
                   </div>
                   <div className="jp-kpi">
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted">已保存岗位</p>
-                    <p className="jp-kpi-value mt-1.5">{jobsSaved}</p>
+                    <p className="jp-kpi-value mt-1.5 tabular-nums">{jobsSaved}</p>
                   </div>
                 </div>
                 <p className="mt-3 text-sm text-muted">
@@ -1177,9 +1225,11 @@ export default function JobPool() {
               </div>
             </div>
           </section>
+          </Reveal>
         ) : null}
 
-        <section className="animate-rise">
+        <Reveal delay={240}>
+        <section>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-display text-xl font-bold tracking-tight text-fg">岗位列表</h2>
             <div className="flex flex-wrap items-center gap-3">
@@ -1256,10 +1306,13 @@ export default function JobPool() {
             </div>
           ) : (
             <ul className="mt-5 space-y-3">
-              {jobsPage.items.map((job) => {
+              {jobsPage.items.map((job, index) => {
                 const report = matches[job.id];
                 return (
-                  <li key={job.id} className="jp-card jp-card-hover p-5">
+                  <li key={job.id}>
+                    <Reveal delay={Math.min(index * 40, 240)}>
+                    <TiltCard max={4}>
+                    <div className="jp-card jp-card-hover p-5">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <h3 className="font-display text-base font-bold tracking-tight text-fg">
                         {job.title}
@@ -1325,6 +1378,9 @@ export default function JobPool() {
                     {report && detailJobId === job.id ? (
                       <MatchDetailPanel report={report} />
                     ) : null}
+                    </div>
+                    </TiltCard>
+                    </Reveal>
                   </li>
                 );
               })}
@@ -1353,6 +1409,7 @@ export default function JobPool() {
             </button>
           </div>
         </section>
+        </Reveal>
       </main>
     </div>
   );

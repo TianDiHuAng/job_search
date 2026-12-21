@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 
 import api from "../api/client";
 import { Brand } from "../components/Brand";
+import Reveal from "../fx/Reveal";
 
 /** Shape of `GET/PUT /api/settings/llm` (key is only ever returned masked). */
 interface LlmConfig {
@@ -115,8 +116,8 @@ export default function Settings() {
 
   return (
     <div className="jp-page">
-      <header className="jp-topbar">
-        <div className="jp-shell jp-topbar-inner max-w-3xl">
+      <header className="sticky top-3 z-40 mx-auto w-full max-w-3xl px-4 sm:px-6 lg:px-8">
+        <div className="jp-card jp-island flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-3">
             <Link to="/" className="shrink-0">
               <Brand />
@@ -132,16 +133,26 @@ export default function Settings() {
         </div>
       </header>
 
-      <main className="jp-shell max-w-3xl py-8 sm:py-10">
-        <div className="jp-card animate-rise p-6 sm:p-8">
-          <p className="jp-eyebrow">MODEL SETTINGS</p>
-          <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-fg">
-            模型服务配置
-          </h1>
-          <p className="mt-2 text-sm text-muted">
-            配置用于 AI 功能的 OpenAI 兼容接口。API 密钥仅会加密保存，并以掩码形式显示。
-          </p>
+      <main className="jp-shell max-w-3xl space-y-6 py-8 sm:py-10">
+        <section className="relative overflow-hidden pb-1">
+          <span className="jp-bg-word" aria-hidden>
+            SETTINGS
+          </span>
+          <Reveal>
+            <div className="relative z-10">
+              <p className="jp-eyebrow">MODEL SETTINGS</p>
+              <h1 className="mt-3 font-display text-4xl font-bold tracking-tight text-fg sm:text-5xl lg:text-6xl">
+                模型服务配置
+              </h1>
+              <p className="mt-3 max-w-xl text-sm text-muted sm:text-base">
+                配置用于 AI 功能的 OpenAI 兼容接口。API 密钥仅会加密保存，并以掩码形式显示。
+              </p>
+            </div>
+          </Reveal>
+        </section>
 
+        <Reveal delay={120}>
+        <div className="jp-card p-6 sm:p-8">
           {loadError ? (
             <p role="alert" className="mt-4 text-sm font-medium text-danger">
               {loadError}
@@ -149,7 +160,7 @@ export default function Settings() {
           ) : loading ? (
             <p className="mt-4 text-sm text-muted">加载中…</p>
           ) : (
-            <form className="mt-7 space-y-5" onSubmit={handleSubmit}>
+            <form className="space-y-5" onSubmit={handleSubmit}>
               <label className="block">
                 <span className="jp-label">Base URL</span>
                 <input
@@ -236,6 +247,7 @@ export default function Settings() {
             </form>
           )}
         </div>
+        </Reveal>
       </main>
     </div>
   );

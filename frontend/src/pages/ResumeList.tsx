@@ -4,6 +4,9 @@ import { Link, useNavigate } from "react-router-dom";
 import api from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { Brand } from "../components/Brand";
+import Marquee from "../fx/Marquee";
+import Reveal from "../fx/Reveal";
+import TiltCard from "../fx/TiltCard";
 import type { Resume, ResumeListItem, ResumeParseResult } from "../types/resume";
 
 function formatUpdatedAt(value: string): string {
@@ -23,6 +26,9 @@ const TEMPLATE_LABELS: Record<string, string> = {
 function templateLabel(id: string): string {
   return TEMPLATE_LABELS[id] ?? id;
 }
+
+/** Real capability labels reused as a thin editorial marquee rail. */
+const CAPABILITY_RAIL = ["简历解析", "岗位抓取", "智能匹配", "定制素材", "投递看板"];
 
 export default function ResumeList() {
   const { user, logout } = useAuth();
@@ -134,8 +140,8 @@ export default function ResumeList() {
 
   return (
     <div className="jp-page">
-      <header className="jp-topbar">
-        <div className="jp-shell jp-topbar-inner flex-wrap">
+      <header className="sticky top-3 z-40 mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8">
+        <div className="jp-card jp-island flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
           <Link to="/" className="flex items-center">
             <Brand />
           </Link>
@@ -157,128 +163,154 @@ export default function ResumeList() {
         </div>
       </header>
 
-      <main className="jp-shell py-10 sm:py-12">
-        <div className="flex animate-rise flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="jp-eyebrow">RESUME LIBRARY</p>
-            <h1 className="mt-2 font-display text-3xl font-bold tracking-tight text-fg sm:text-4xl">
-              我的简历
-            </h1>
-            <p className="mt-2 text-sm text-muted">管理并编辑你的简历文档。</p>
-          </div>
-          <button
-            type="button"
-            onClick={handleCreate}
-            disabled={creating}
-            className="jp-btn jp-btn-primary"
-          >
-            {creating ? "新建中…" : "新建简历"}
-          </button>
-        </div>
-
-        <section className="jp-card mt-8 animate-rise p-5 sm:p-6">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <h2 className="font-display text-lg font-bold tracking-tight text-fg">
-                上传简历解析
-              </h2>
-              <p className="mt-1 text-sm text-muted">
-                支持 PDF、DOCX、MD、TXT，文件最大 10 MiB。
-              </p>
-            </div>
-            <span className="jp-chip">自动结构化</span>
-          </div>
-
-          {!preview ? (
-            <div className="mt-4 jp-dropzone">
-              <div className="flex flex-wrap items-center gap-3">
-                <input
-                  aria-label="选择简历文件"
-                  type="file"
-                  accept=".pdf,.docx,.md,.txt"
-                  disabled={parsing}
-                  onChange={(event) => {
-                    setSelectedFile(event.target.files?.[0] ?? null);
-                    setError(null);
-                  }}
-                  className="block max-w-full cursor-pointer text-sm text-muted file:mr-3 file:rounded-xl file:border-0 file:bg-surface file:px-3.5 file:py-2 file:text-sm file:font-semibold file:text-primary hover:file:opacity-80"
-                />
-                <button
-                  type="button"
-                  onClick={handleParse}
-                  disabled={!selectedFile || parsing}
-                  className="jp-btn jp-btn-primary jp-btn-sm"
-                >
-                  {parsing ? "解析中…" : "开始解析"}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="mt-4 space-y-4">
+      <main className="jp-shell py-8 sm:py-10">
+        <section className="relative overflow-hidden pb-2">
+          <span className="jp-bg-word" aria-hidden>
+            RESUMES
+          </span>
+          <Reveal>
+            <div className="relative z-10 flex flex-wrap items-end justify-between gap-4">
               <div>
-                <label
-                  htmlFor="import-resume-name"
-                  className="block text-sm font-medium text-fg"
-                >
-                  建议简历名称
-                </label>
-                <input
-                  id="import-resume-name"
-                  aria-label="简历名称"
-                  placeholder="简历名称"
-                  value={proposedName}
-                  onChange={(event) => setProposedName(event.target.value)}
-                  className="jp-input mt-1 max-w-md"
-                />
+                <p className="jp-eyebrow">RESUME LIBRARY</p>
+                <h1 className="mt-3 font-display text-4xl font-bold tracking-tight text-fg sm:text-5xl lg:text-6xl">
+                  我的简历
+                </h1>
+                <p className="mt-3 max-w-xl text-sm text-muted sm:text-base">
+                  管理并编辑你的简历文档。
+                </p>
               </div>
-              <div className="rounded-2xl border border-hairline jp-inset p-4 text-sm text-fg">
-                <h3 className="font-display text-sm font-bold text-fg">识别结果预览</h3>
-                <dl className="mt-2 grid gap-x-6 gap-y-1 sm:grid-cols-2">
-                  <div><dt className="inline text-muted">姓名：</dt><dd className="inline">{preview.data.basics.name || "未识别"}</dd></div>
-                  <div><dt className="inline text-muted">求职意向：</dt><dd className="inline">{preview.data.basics.headline || "未识别"}</dd></div>
-                  <div><dt className="inline text-muted">邮箱：</dt><dd className="inline">{preview.data.basics.email || "未识别"}</dd></div>
-                  <div><dt className="inline text-muted">电话：</dt><dd className="inline">{preview.data.basics.phone || "未识别"}</dd></div>
-                  <div><dt className="inline text-muted">所在地：</dt><dd className="inline">{preview.data.basics.location || "未识别"}</dd></div>
-                </dl>
-                <p className="mt-3 text-muted">{preview.data.summary || "未识别个人简介"}</p>
-                <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-muted">
-                  <li>工作经历：{preview.data.work.length}</li>
-                  <li>教育经历：{preview.data.education.length}</li>
-                  <li>项目：{preview.data.projects.length}</li>
-                  <li>技能：{preview.data.skills.length}</li>
-                  <li>奖项：{preview.data.awards.length}</li>
-                  <li>语言：{preview.data.languages.length}</li>
-                </ul>
+              <button
+                type="button"
+                onClick={handleCreate}
+                disabled={creating}
+                className="jp-btn jp-btn-primary"
+              >
+                {creating ? "新建中…" : "新建简历"}
+              </button>
+            </div>
+          </Reveal>
+        </section>
+
+        <Reveal delay={80}>
+          <div className="relative z-10 mt-5 border-y py-3" style={{ borderColor: "var(--border)" }}>
+            <Marquee duration={34}>
+              {CAPABILITY_RAIL.map((item) => (
+                <span key={item} className="flex items-center gap-8">
+                  <span className="font-display text-xs font-semibold uppercase tracking-[.2em] text-muted">
+                    {item}
+                  </span>
+                  <span className="h-1 w-1 rounded-full" style={{ background: "rgb(var(--c-primary))" }} />
+                </span>
+              ))}
+            </Marquee>
+          </div>
+        </Reveal>
+
+        <Reveal delay={140}>
+          <section className="jp-card mt-7 p-5 sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="font-display text-lg font-bold tracking-tight text-fg">
+                  上传简历解析
+                </h2>
+                <p className="mt-1 text-sm text-muted">
+                  支持 PDF、DOCX、MD、TXT，文件最大 10 MiB。
+                </p>
               </div>
-              {preview.warnings.length > 0 ? (
-                <div className="rounded-2xl border border-warning/30 bg-warning/10 p-3 text-sm text-warning">
-                  <p className="font-medium">解析提示（不影响创建）</p>
-                  <ul className="mt-1 list-disc pl-5">
-                    {preview.warnings.map((warning, index) => <li key={`${warning}-${index}`}>{warning}</li>)}
+              <span className="jp-chip">自动结构化</span>
+            </div>
+
+            {!preview ? (
+              <div className="mt-4 jp-dropzone">
+                <div className="flex flex-wrap items-center gap-3">
+                  <input
+                    aria-label="选择简历文件"
+                    type="file"
+                    accept=".pdf,.docx,.md,.txt"
+                    disabled={parsing}
+                    onChange={(event) => {
+                      setSelectedFile(event.target.files?.[0] ?? null);
+                      setError(null);
+                    }}
+                    className="block max-w-full cursor-pointer text-sm text-muted file:mr-3 file:rounded-xl file:border-0 file:bg-surface file:px-3.5 file:py-2 file:text-sm file:font-semibold file:text-primary hover:file:opacity-80"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleParse}
+                    disabled={!selectedFile || parsing}
+                    className="jp-btn jp-btn-primary jp-btn-sm"
+                  >
+                    {parsing ? "解析中…" : "开始解析"}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-4 space-y-4">
+                <div>
+                  <label
+                    htmlFor="import-resume-name"
+                    className="block text-sm font-medium text-fg"
+                  >
+                    建议简历名称
+                  </label>
+                  <input
+                    id="import-resume-name"
+                    aria-label="简历名称"
+                    placeholder="简历名称"
+                    value={proposedName}
+                    onChange={(event) => setProposedName(event.target.value)}
+                    className="jp-input mt-1 max-w-md"
+                  />
+                </div>
+                <div className="rounded-2xl border border-hairline jp-inset p-4 text-sm text-fg">
+                  <h3 className="font-display text-sm font-bold text-fg">识别结果预览</h3>
+                  <dl className="mt-2 grid gap-x-6 gap-y-1 sm:grid-cols-2">
+                    <div><dt className="inline text-muted">姓名：</dt><dd className="inline">{preview.data.basics.name || "未识别"}</dd></div>
+                    <div><dt className="inline text-muted">求职意向：</dt><dd className="inline">{preview.data.basics.headline || "未识别"}</dd></div>
+                    <div><dt className="inline text-muted">邮箱：</dt><dd className="inline">{preview.data.basics.email || "未识别"}</dd></div>
+                    <div><dt className="inline text-muted">电话：</dt><dd className="inline">{preview.data.basics.phone || "未识别"}</dd></div>
+                    <div><dt className="inline text-muted">所在地：</dt><dd className="inline">{preview.data.basics.location || "未识别"}</dd></div>
+                  </dl>
+                  <p className="mt-3 text-muted">{preview.data.summary || "未识别个人简介"}</p>
+                  <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-muted">
+                    <li>工作经历：{preview.data.work.length}</li>
+                    <li>教育经历：{preview.data.education.length}</li>
+                    <li>项目：{preview.data.projects.length}</li>
+                    <li>技能：{preview.data.skills.length}</li>
+                    <li>奖项：{preview.data.awards.length}</li>
+                    <li>语言：{preview.data.languages.length}</li>
                   </ul>
                 </div>
-              ) : null}
-              <div className="flex gap-3">
-                <button
-                  type="button"
-                  onClick={handleConfirmImport}
-                  disabled={creating || !proposedName.trim()}
-                  className="jp-btn jp-btn-primary"
-                >
-                  {creating ? "创建中…" : "确认创建"}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCancelImport}
-                  disabled={creating}
-                  className="jp-btn jp-btn-ghost"
-                >
-                  取消
-                </button>
+                {preview.warnings.length > 0 ? (
+                  <div className="rounded-2xl border border-warning/30 bg-warning/10 p-3 text-sm text-warning">
+                    <p className="font-medium">解析提示（不影响创建）</p>
+                    <ul className="mt-1 list-disc pl-5">
+                      {preview.warnings.map((warning, index) => <li key={`${warning}-${index}`}>{warning}</li>)}
+                    </ul>
+                  </div>
+                ) : null}
+                <div className="flex gap-3">
+                  <button
+                    type="button"
+                    onClick={handleConfirmImport}
+                    disabled={creating || !proposedName.trim()}
+                    className="jp-btn jp-btn-primary"
+                  >
+                    {creating ? "创建中…" : "确认创建"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCancelImport}
+                    disabled={creating}
+                    className="jp-btn jp-btn-ghost"
+                  >
+                    取消
+                  </button>
+                </div>
               </div>
-            </div>
-          )}
-        </section>
+            )}
+          </section>
+        </Reveal>
 
         {error ? (
           <p role="alert" className="mt-4 text-sm font-medium text-danger">
@@ -294,38 +326,42 @@ export default function ResumeList() {
           </div>
         ) : (
           <ul className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {items.map((item) => (
-              <li key={item.id} className="animate-rise">
-                <Link
-                  to={`/resumes/${item.id}`}
-                  className="jp-card jp-card-hover group flex h-full flex-col justify-between gap-5 p-5"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <p className="min-w-0 truncate font-display text-base font-bold tracking-tight text-fg">
-                      {item.name}
-                    </p>
-                    <span className="jp-chip shrink-0">{templateLabel(item.template_id)}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-xs text-muted">
-                      最近更新：{formatUpdatedAt(item.updated_at)}
-                    </span>
-                    <span className="grid h-8 w-8 place-items-center rounded-full border border-hairline text-muted transition group-hover:border-primary/40 group-hover:text-primary">
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth={1.9}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        className="h-4 w-4"
-                        aria-hidden="true"
-                      >
-                        <path d="M5 12h14M13 6l6 6-6 6" />
-                      </svg>
-                    </span>
-                  </div>
-                </Link>
+            {items.map((item, index) => (
+              <li key={item.id} className="h-full">
+                <Reveal delay={Math.min(index * 40, 240)} className="h-full">
+                  <TiltCard max={4} className="h-full">
+                    <Link
+                      to={`/resumes/${item.id}`}
+                      className="jp-card jp-card-hover group flex h-full flex-col justify-between gap-5 p-5"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <p className="min-w-0 truncate font-display text-base font-bold tracking-tight text-fg">
+                          {item.name}
+                        </p>
+                        <span className="jp-chip shrink-0">{templateLabel(item.template_id)}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-xs text-muted">
+                          最近更新：{formatUpdatedAt(item.updated_at)}
+                        </span>
+                        <span className="grid h-8 w-8 place-items-center rounded-full border border-hairline text-muted transition group-hover:border-primary/40 group-hover:text-primary">
+                          <svg
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth={1.9}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            className="h-4 w-4"
+                            aria-hidden="true"
+                          >
+                            <path d="M5 12h14M13 6l6 6-6 6" />
+                          </svg>
+                        </span>
+                      </div>
+                    </Link>
+                  </TiltCard>
+                </Reveal>
               </li>
             ))}
           </ul>

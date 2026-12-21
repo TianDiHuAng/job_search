@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 
 import api, { downloadResume, type ResumeExportFormat } from "../api/client";
 import { Brand } from "../components/Brand";
+import Reveal from "../fx/Reveal";
 import ResumeForm from "../editor/ResumeForm";
 import {
   useDebouncedAutosave,
@@ -223,17 +224,11 @@ export default function ResumeEditor() {
 
   return (
     <div className="jp-page">
-      <header className="jp-topbar">
-        <div className="jp-shell flex max-w-6xl flex-wrap items-center justify-between gap-3 py-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <Link to="/" className="shrink-0">
-              <Brand />
-            </Link>
-            <span className="hidden text-muted sm:inline">|</span>
-            <span className="hidden max-w-[16rem] truncate font-display text-lg font-bold tracking-tight text-fg sm:inline">
-              {resume.name}
-            </span>
-          </div>
+      <header className="sticky top-3 z-40 mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8">
+        <div className="jp-card jp-island flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+          <Link to="/" className="shrink-0">
+            <Brand />
+          </Link>
           <div className="flex flex-wrap items-center justify-end gap-2">
             <div
               className="flex flex-wrap items-center gap-1.5"
@@ -267,8 +262,23 @@ export default function ResumeEditor() {
         </div>
       ) : null}
 
+      <section className="jp-shell relative max-w-6xl overflow-hidden pt-6">
+        <span className="jp-bg-word" aria-hidden>
+          EDIT
+        </span>
+        <Reveal>
+          <div className="relative z-10">
+            <p className="jp-eyebrow">RESUME EDITOR</p>
+            <h1 className="mt-2 break-words font-display text-3xl font-bold tracking-tight text-fg sm:text-4xl lg:text-5xl">
+              {resume.name}
+            </h1>
+            <p className="mt-2 text-sm text-muted">预览使用所选模板，随右侧编辑实时更新。</p>
+          </div>
+        </Reveal>
+      </section>
+
       <main className="jp-shell grid max-w-6xl gap-6 py-8 lg:grid-cols-3">
-        <div className="lg:col-span-2">
+        <Reveal delay={80} className="lg:col-span-2">
           {status === "conflict" ? (
             <div
               role="alert"
@@ -298,10 +308,11 @@ export default function ResumeEditor() {
             onChange={handleChange}
             readOnly={status === "conflict"}
           />
-        </div>
+        </Reveal>
 
         <aside className="lg:col-span-1">
-          <div className="jp-card animate-rise p-5 lg:sticky lg:top-6">
+          <Reveal delay={140} className="h-full">
+          <div className="jp-card p-5 lg:sticky lg:top-6">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-base font-bold tracking-tight text-fg">预览</h2>
               <span className="text-xs text-muted">实时</span>
@@ -337,12 +348,9 @@ export default function ResumeEditor() {
               </p>
             ) : null}
 
-            <p className="mt-2 text-xs text-muted">
-              预览使用所选模板，随右侧编辑实时更新。
-            </p>
-
             <TemplatePreview templateId={resume.template_id} data={data} />
           </div>
+          </Reveal>
         </aside>
       </main>
     </div>

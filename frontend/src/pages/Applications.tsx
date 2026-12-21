@@ -24,6 +24,8 @@ import {
   type ApplicationPrepareResult,
 } from "../api/applications";
 import { Brand } from "../components/Brand";
+import Reveal from "../fx/Reveal";
+import TiltCard from "../fx/TiltCard";
 
 /** Board columns in workflow order, with their Chinese display labels. */
 const STATUS_COLUMNS: { status: string; label: string }[] = [
@@ -171,8 +173,8 @@ export default function Applications() {
 
   return (
     <div className="jp-page">
-      <header className="jp-topbar">
-        <div className="jp-shell jp-topbar-inner max-w-7xl">
+      <header className="sticky top-3 z-40 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="jp-card jp-island flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-3">
             <Link to="/" className="shrink-0">
               <Brand />
@@ -191,6 +193,23 @@ export default function Applications() {
       </header>
 
       <main className="jp-shell max-w-7xl space-y-4 py-8 sm:py-10">
+        <section className="relative overflow-hidden pb-1">
+          <span className="jp-bg-word" aria-hidden>
+            BOARD
+          </span>
+          <Reveal>
+            <div className="relative z-10">
+              <p className="jp-eyebrow">APPLICATION BOARD</p>
+              <h1 className="mt-3 font-display text-4xl font-bold tracking-tight text-fg sm:text-5xl lg:text-6xl">
+                投递看板
+              </h1>
+              <p className="mt-3 max-w-xl text-sm text-muted sm:text-base">
+                按状态查看并管理你的投递进度。
+              </p>
+            </div>
+          </Reveal>
+        </section>
+
         {loadError ? (
           <p
             role="alert"
@@ -215,16 +234,21 @@ export default function Applications() {
             还没有投递记录，去岗位池点击“准备投递”即可加入看板。
           </div>
         ) : (
-          <div className="flex snap-x animate-rise gap-4 overflow-x-auto pb-4">
-            {STATUS_COLUMNS.map((column) => {
+          <Reveal delay={120}>
+          <div className="flex snap-x gap-4 overflow-x-auto pb-4">
+            {STATUS_COLUMNS.map((column, columnIndex) => {
               const columnItems = board.filter(
                 (application) => application.status === column.status,
               );
               return (
-                <section
+                <Reveal
                   key={column.status}
+                  delay={Math.min(columnIndex * 40, 240)}
+                  className="w-72 shrink-0 snap-start"
+                >
+                <section
                   data-testid={`column-${column.status}`}
-                  className="flex w-72 shrink-0 snap-start flex-col rounded-2xl border border-hairline jp-inset shadow-card backdrop-blur-xl"
+                  className="flex h-full w-full flex-col rounded-2xl border border-hairline jp-inset shadow-card backdrop-blur-xl"
                 >
                   <h2 className="flex items-center justify-between gap-2 border-b border-hairline px-4 py-3 font-display text-sm font-bold tracking-tight text-fg">
                     <span>{column.label}</span>
@@ -247,8 +271,8 @@ export default function Applications() {
                           : "";
                         const jobUrl = safeJobUrl(application.job.url);
                         return (
+                          <TiltCard key={application.id} max={3}>
                           <article
-                            key={application.id}
                             data-testid={`card-${application.id}`}
                             className="jp-card jp-card-hover space-y-2.5 p-3.5 text-sm text-fg"
                           >
@@ -376,14 +400,17 @@ export default function Applications() {
                               当前状态：{statusLabel(application.status)}
                             </p>
                           </article>
+                          </TiltCard>
                         );
                       })
                     )}
                   </div>
                 </section>
+                </Reveal>
               );
             })}
           </div>
+          </Reveal>
         )}
       </main>
     </div>
