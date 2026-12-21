@@ -322,14 +322,6 @@
     transition: transform .25s ease-out;
     will-change: transform;
   }
-  .jp-orb {
-    position: absolute;
-    border-radius: 9999px;
-    pointer-events: none;
-    opacity: .55;
-    background: radial-gradient(circle at 32% 28%, rgba(255,255,255,.85), rgb(var(--c-primary) / .50) 38%, rgb(var(--c-primary2) / .18) 58%, transparent 72%);
-    box-shadow: inset -24px -30px 70px rgba(0,0,0,.55), 0 40px 120px -30px rgb(var(--c-primary) / .35);
-  }
 
   .jp-gradient-border { position: relative; background: var(--card-bg); border-radius: var(--r-lg); }
   .jp-gradient-border::before {

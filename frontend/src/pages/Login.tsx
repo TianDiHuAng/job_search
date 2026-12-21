@@ -39,79 +39,69 @@ function MiniScore({ score }: { score: number }) {
 
 function PreviewCluster() {
   return (
-    <Parallax className="relative mx-auto mt-10 hidden h-[290px] w-full max-w-xl md:block" aria-hidden strength={0.8}>
-      <TiltCard
-        className="jp-float jp-depth absolute left-0 top-4 w-[280px]"
-        max={7}
-        style={{ "--depth": 16 } as CSSProperties}
-      >
-        <div className="jp-card p-4">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-[11px] font-semibold" style={{ color: "rgb(var(--c-muted))" }}>
-                产品预览 · 岗位匹配
-              </p>
-              <p className="mt-2 font-display text-base font-bold">高级后端工程师</p>
-              <p className="mt-1 text-xs" style={{ color: "rgb(var(--c-muted))" }}>
-                星尘科技 · 上海 · 25-40K
-              </p>
-            </div>
-            <MiniScore score={88} />
-          </div>
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {["Python", "SQL", "Redis"].map((tag) => (
-              <span key={tag} className="jp-chip">
-                {tag}
-              </span>
-            ))}
-          </div>
-        </div>
-      </TiltCard>
-
-      <TiltCard
-        className="jp-float jp-depth absolute right-2 top-0 w-[250px]"
-        max={7}
-        style={{ "--depth": 24 } as CSSProperties}
-      >
-        <div className="jp-card p-4" style={{ animationDelay: "-2s" }}>
-          <p className="text-[11px] font-semibold" style={{ color: "rgb(var(--c-muted))" }}>
-            产品预览 · 投递看板
-          </p>
-          <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-            {[
-              { label: "准备", value: "3" },
-              { label: "已投", value: "8" },
-              { label: "面试", value: "2" },
-            ].map((cell) => (
-              <div key={cell.label} className="jp-inset px-2 py-3">
-                <p className="font-display text-lg font-bold">{cell.value}</p>
-                <p className="mt-0.5 text-[10px]" style={{ color: "rgb(var(--c-muted))" }}>
-                  {cell.label}
+    <Parallax className="mx-auto mt-10 hidden w-full max-w-xl md:block" aria-hidden strength={0.6}>
+      <div className="grid grid-cols-12 items-start gap-3">
+        <TiltCard className="jp-depth col-span-7" max={5} style={{ "--depth": 10 } as CSSProperties}>
+          <div className="jp-card h-full p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-semibold" style={{ color: "rgb(var(--c-muted))" }}>
+                  产品预览 · 岗位匹配
+                </p>
+                <p className="mt-2 font-display text-base font-bold">高级后端工程师</p>
+                <p className="mt-1 text-xs" style={{ color: "rgb(var(--c-muted))" }}>
+                  星尘科技 · 上海 · 25-40K
                 </p>
               </div>
-            ))}
+              <MiniScore score={88} />
+            </div>
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {["Python", "SQL", "Redis"].map((tag) => (
+                <span key={tag} className="jp-chip">
+                  {tag}
+                </span>
+              ))}
+            </div>
           </div>
-        </div>
-      </TiltCard>
+        </TiltCard>
 
-      <TiltCard
-        className="jp-float jp-depth absolute bottom-0 left-16 w-[330px]"
-        max={6}
-        style={{ "--depth": 20 } as CSSProperties}
-      >
-        <div className="jp-card p-4">
-          <p className="text-[11px] font-semibold" style={{ color: "rgb(var(--c-muted))" }}>
-            产品预览 · 定制招呼语
-          </p>
-          <p className="mt-2 text-sm leading-relaxed">
-            您好，我关注到贵司正在招聘后端工程师，我在 Python 与分布式系统方面…
-          </p>
-          <div className="mt-3 flex gap-2">
-            <span className="jp-btn jp-btn-primary jp-btn-sm jp-shine">复制</span>
-            <span className="jp-btn jp-btn-ghost jp-btn-sm">重新生成</span>
+        <TiltCard className="jp-depth col-span-5" max={5} style={{ "--depth": 14 } as CSSProperties}>
+          <div className="jp-card h-full p-4">
+            <p className="text-[11px] font-semibold" style={{ color: "rgb(var(--c-muted))" }}>
+              产品预览 · 投递看板
+            </p>
+            <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+              {[
+                { label: "准备", value: "3" },
+                { label: "已投", value: "8" },
+                { label: "面试", value: "2" },
+              ].map((cell) => (
+                <div key={cell.label} className="jp-inset px-2 py-3">
+                  <p className="font-display text-lg font-bold">{cell.value}</p>
+                  <p className="mt-0.5 text-[10px]" style={{ color: "rgb(var(--c-muted))" }}>
+                    {cell.label}
+                  </p>
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
-      </TiltCard>
+        </TiltCard>
+
+        <TiltCard className="jp-depth col-span-12" max={4} style={{ "--depth": 6 } as CSSProperties}>
+          <div className="jp-card p-4">
+            <p className="text-[11px] font-semibold" style={{ color: "rgb(var(--c-muted))" }}>
+              产品预览 · 定制招呼语
+            </p>
+            <p className="mt-2 text-sm leading-relaxed">
+              您好，我关注到贵司正在招聘后端工程师，我在 Python 与分布式系统方面…
+            </p>
+            <div className="mt-3 flex gap-2">
+              <span className="jp-btn jp-btn-primary jp-btn-sm jp-shine">复制</span>
+              <span className="jp-btn jp-btn-ghost jp-btn-sm">重新生成</span>
+            </div>
+          </div>
+        </TiltCard>
+      </div>
     </Parallax>
   );
 }
@@ -146,8 +136,6 @@ export default function Login() {
     <div className="relative min-h-screen overflow-hidden">
       <ShaderBackdrop />
       <div className="pointer-events-none absolute inset-0 jp-hero-grid opacity-40" aria-hidden />
-      <div className="jp-orb jp-float hidden md:block" style={{ width: 300, height: 300, top: "16%", right: "6%", animationDelay: "-2s" }} aria-hidden />
-      <div className="jp-orb jp-float hidden md:block" style={{ width: 160, height: 160, bottom: "10%", left: "38%", opacity: 0.32, animationDelay: "-5s" }} aria-hidden />
 
       <div className="relative z-10 mx-auto flex min-h-screen w-full max-w-7xl flex-col px-5 py-6 sm:px-8">
         <header className="flex items-center justify-between">
