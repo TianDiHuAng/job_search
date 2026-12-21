@@ -1,4 +1,4 @@
-import { useRef, type ReactNode, type PointerEvent } from "react";
+import { useRef, type CSSProperties, type ReactNode, type PointerEvent } from "react";
 
 /**
  * Wraps content with a restrained 3D tilt + mouse spotlight. The spotlight
@@ -9,11 +9,13 @@ export default function TiltCard({
   className = "",
   max = 5,
   spotlight = true,
+  style,
 }: {
   children: ReactNode;
   className?: string;
   max?: number;
   spotlight?: boolean;
+  style?: CSSProperties;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
 
@@ -39,6 +41,7 @@ export default function TiltCard({
   return (
     <div
       ref={ref}
+      style={style}
       onPointerMove={onMove}
       onPointerLeave={onLeave}
       className={`jp-tilt ${spotlight ? "jp-spotlight" : ""} ${className}`}

@@ -19,6 +19,10 @@ function renderSwitcher() {
   );
 }
 
+function openSwitcher() {
+  fireEvent.click(screen.getByRole("button", { name: "打开主题切换" }));
+}
+
 function themeButton(id: string): HTMLButtonElement {
   const el = document.querySelector(`[data-theme-option="${id}"]`);
   if (!(el instanceof HTMLButtonElement)) {
@@ -28,10 +32,13 @@ function themeButton(id: string): HTMLButtonElement {
 }
 
 describe("ThemeSwitcher", () => {
-  it("renders all five theme options", () => {
+  it("opens to reveal all five theme options", () => {
     renderSwitcher();
+    expect(screen.queryAllByRole("button")).toHaveLength(1);
 
-    expect(screen.getAllByRole("button")).toHaveLength(5);
+    openSwitcher();
+
+    expect(screen.getAllByRole("button")).toHaveLength(6); // 5 themes + close
     for (const id of ["aurora", "editorial", "brutal", "neon", "chrome"]) {
       expect(document.querySelector(`[data-theme-option="${id}"]`)).not.toBeNull();
     }
@@ -39,6 +46,7 @@ describe("ThemeSwitcher", () => {
 
   it("switches to editorial and back to aurora, persisting the choice", () => {
     renderSwitcher();
+    openSwitcher();
 
     fireEvent.click(themeButton("editorial"));
     expect(document.documentElement.dataset.theme).toBe("editorial");
@@ -53,9 +61,17 @@ describe("ThemeSwitcher", () => {
 
   it("selects the editorial theme by its Chinese label", () => {
     renderSwitcher();
+    openSwitcher();
 
     fireEvent.click(screen.getByRole("button", { name: /纸感编辑/ }));
     expect(document.documentElement.dataset.theme).toBe("editorial");
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("editorial");
+  });
+
+  it("closes again from the close control", () => {
+    renderSwitcher();
+    openSwitcher();
+    fireEvent.click(screen.getByRole("button", { name: "关闭主题切换" }));
+    expect(screen.queryAllByRole("button")).toHaveLength(1);
   });
 });

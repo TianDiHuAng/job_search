@@ -167,9 +167,11 @@ export default function ShaderBackdrop({
     let running = true;
     let start = performance.now();
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const coarse = window.matchMedia("(pointer: coarse)").matches;
+    const dprCap = coarse ? 1 : 1.5;
 
     const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
       const width = Math.max(1, Math.floor(canvas.clientWidth * dpr));
       const height = Math.max(1, Math.floor(canvas.clientHeight * dpr));
       if (canvas.width !== width || canvas.height !== height) {
@@ -204,7 +206,7 @@ export default function ShaderBackdrop({
       };
     };
     const onVisibility = () => {
-      running = !document.hidden && !reduce;
+      running = !document.hidden && !reduce && !coarse;
       if (running) {
         start = performance.now();
         frame = requestAnimationFrame(loop);
@@ -224,7 +226,7 @@ export default function ShaderBackdrop({
     window.addEventListener("pointermove", onMove, { passive: true });
     document.addEventListener("visibilitychange", onVisibility);
 
-    if (reduce) {
+    if (reduce || coarse) {
       draw(performance.now());
     } else {
       frame = requestAnimationFrame(loop);

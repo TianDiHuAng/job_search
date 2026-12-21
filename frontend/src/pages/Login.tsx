@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { useState, type CSSProperties, type FormEvent } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../auth/AuthContext";
 import { Brand, BrandMark } from "../components/Brand";
 import Marquee from "../fx/Marquee";
+import Parallax from "../fx/Parallax";
 import ShaderBackdrop from "../fx/ShaderBackdrop";
 import Reveal from "../fx/Reveal";
 import TiltCard from "../fx/TiltCard";
@@ -38,8 +39,12 @@ function MiniScore({ score }: { score: number }) {
 
 function PreviewCluster() {
   return (
-    <div className="relative mx-auto mt-10 hidden h-[290px] w-full max-w-xl md:block" aria-hidden>
-      <TiltCard className="jp-float absolute left-0 top-4 w-[280px]" max={7}>
+    <Parallax className="relative mx-auto mt-10 hidden h-[290px] w-full max-w-xl md:block" aria-hidden strength={0.8}>
+      <TiltCard
+        className="jp-float jp-depth absolute left-0 top-4 w-[280px]"
+        max={7}
+        style={{ "--depth": 16 } as CSSProperties}
+      >
         <div className="jp-card p-4">
           <div className="flex items-start justify-between gap-3">
             <div>
@@ -63,7 +68,11 @@ function PreviewCluster() {
         </div>
       </TiltCard>
 
-      <TiltCard className="jp-float absolute right-2 top-0 w-[250px]" max={7} >
+      <TiltCard
+        className="jp-float jp-depth absolute right-2 top-0 w-[250px]"
+        max={7}
+        style={{ "--depth": 24 } as CSSProperties}
+      >
         <div className="jp-card p-4" style={{ animationDelay: "-2s" }}>
           <p className="text-[11px] font-semibold" style={{ color: "rgb(var(--c-muted))" }}>
             产品预览 · 投递看板
@@ -85,7 +94,11 @@ function PreviewCluster() {
         </div>
       </TiltCard>
 
-      <TiltCard className="jp-float absolute bottom-0 left-16 w-[330px]" max={6}>
+      <TiltCard
+        className="jp-float jp-depth absolute bottom-0 left-16 w-[330px]"
+        max={6}
+        style={{ "--depth": 20 } as CSSProperties}
+      >
         <div className="jp-card p-4">
           <p className="text-[11px] font-semibold" style={{ color: "rgb(var(--c-muted))" }}>
             产品预览 · 定制招呼语
@@ -99,7 +112,7 @@ function PreviewCluster() {
           </div>
         </div>
       </TiltCard>
-    </div>
+    </Parallax>
   );
 }
 
@@ -133,6 +146,8 @@ export default function Login() {
     <div className="relative min-h-screen overflow-hidden">
       <ShaderBackdrop />
       <div className="pointer-events-none absolute inset-0 jp-hero-grid opacity-40" aria-hidden />
+      <div className="jp-orb jp-float hidden md:block" style={{ width: 300, height: 300, top: "16%", right: "6%", animationDelay: "-2s" }} aria-hidden />
+      <div className="jp-orb jp-float hidden md:block" style={{ width: 160, height: 160, bottom: "10%", left: "38%", opacity: 0.32, animationDelay: "-5s" }} aria-hidden />
 
       <div className="relative z-10 mx-auto flex min-h-screen w-full max-w-7xl flex-col px-5 py-6 sm:px-8">
         <header className="flex items-center justify-between">
