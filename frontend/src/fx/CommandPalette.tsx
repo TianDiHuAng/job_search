@@ -36,6 +36,8 @@ export default function CommandPalette() {
     const routes: Command[] = [
       { id: "resumes", label: "我的简历", hint: "跳转", keywords: "resume 简历 首页", icon: "resume", run: go("/") },
       { id: "jobs", label: "岗位池", hint: "跳转", keywords: "jobs 岗位 爬取 匹配", icon: "jobs", run: go("/jobs") },
+      { id: "crawl", label: "开始爬取", hint: "动作", keywords: "crawl 爬取 抓取 开始", icon: "play", run: go("/jobs?intent=crawl") },
+      { id: "match", label: "批量匹配", hint: "动作", keywords: "match 匹配 批量", icon: "sparkles", run: go("/jobs?intent=match") },
       { id: "applications", label: "投递看板", hint: "跳转", keywords: "applications 看板 投递", icon: "board", run: go("/applications") },
       { id: "settings", label: "LLM 设置", hint: "跳转", keywords: "settings llm 设置 模型", icon: "settings", run: go("/settings") },
       {

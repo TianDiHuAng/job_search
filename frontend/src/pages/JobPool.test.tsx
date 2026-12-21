@@ -256,10 +256,13 @@ async function flush(times = 10): Promise<void> {
   });
 }
 
-async function renderPage(): Promise<void> {
+async function renderPage(initialEntry?: string): Promise<void> {
   await act(async () => {
     root.render(
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter
+        initialEntries={initialEntry ? [initialEntry] : undefined}
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
         <JobPool />
         <LocationProbe />
       </MemoryRouter>,
@@ -271,7 +274,9 @@ async function renderPage(): Promise<void> {
 
 function LocationProbe() {
   const location = useLocation();
-  return <span data-testid="location">{location.pathname}</span>;
+  return (
+    <span data-testid="location">{`${location.pathname}${location.search}`}</span>
+  );
 }
 
 beforeEach(() => {
@@ -1141,4 +1146,62 @@ test("stepper asks the user to log in while the session is not ready", async () 
   // Existing status text and login button remain unchanged alongside the stepper.
   expect(maybeButton("登录 Boss 直聘")).toBeTruthy();
   expect(container.textContent).toContain("需要登录");
+});
+
+// ---------------------------------------------------------------------------
+// Command-palette intents (?intent=crawl / ?intent=match)
+// ---------------------------------------------------------------------------
+
+test("runs a crawl action from the intent query and removes the intent", async () => {
+  mocks.post.mockResolvedValue({ data: { ...TASK, id: 21, status: "running" } });
+  installApi({
+    sessions: [{ site: "boss", status: "ready", last_error: null, updated_at: null }],
+    taskById: { 21: { ...TASK, id: 21, status: "running" } },
+  });
+  mocks.fetch.mockRejectedValue(new TypeError("stream unavailable"));
+
+  await renderPage("/jobs?intent=crawl");
+  await flush();
+
+  expect(mocks.post).toHaveBeenCalledWith(
+    "/crawl-tasks",
+    expect.objectContaining({ site: "boss" }),
+  );
+  const location = container.querySelector('[data-testid="location"]')?.textContent ?? "";
+  expect(location).toBe("/jobs");
+});
+
+test("runs a batch match from the intent query and removes the intent", async () => {
+  installApi({
+    jobsPage: pageWithJobs([makeJob({ id: 1 }), makeJob({ id: 2 })]),
+  });
+  mocks.post.mockImplementation(async (url: string) => {
+    if (url === "/match/batch") {
+      return { data: { matched: 2, skipped: 0, report_ids: [51, 52] } };
+    }
+    return { data: {} };
+  });
+
+  await renderPage("/jobs?intent=match");
+  await flush();
+
+  expect(mocks.post).toHaveBeenCalledWith(
+    "/match/batch",
+    expect.objectContaining({ job_ids: [1, 2] }),
+  );
+  const location = container.querySelector('[data-testid="location"]')?.textContent ?? "";
+  expect(location).toBe("/jobs");
+});
+
+test("does not crawl from the intent when the site session is not ready", async () => {
+  installApi({
+    sessions: [{ site: "boss", status: "needs_login", last_error: null, updated_at: null }],
+  });
+
+  await renderPage("/jobs?intent=crawl");
+  await flush();
+
+  expect(mocks.post).not.toHaveBeenCalledWith("/crawl-tasks", expect.anything());
+  const location = container.querySelector('[data-testid="location"]')?.textContent ?? "";
+  expect(location).toBe("/jobs");
 });

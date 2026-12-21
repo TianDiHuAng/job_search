@@ -10,7 +10,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { prepareApplication } from "../api/applications";
 import Marquee from "../fx/Marquee";
@@ -680,9 +680,12 @@ function MaterialsPanel({ jobId, useLlm }: { jobId: number; useLlm: boolean }) {
 
 export default function JobPool() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { push } = useToast();
 
   const [site, setSite] = useState<string>(() => readStoredSite());
   const [sessions, setSessions] = useState<SiteSession[] | null>(null);
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
   const [loginFlow, setLoginFlow] = useState<LoginFlow | null>(null);
   const [sessionBusy, setSessionBusy] = useState(false);
 
@@ -722,6 +725,8 @@ export default function JobPool() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const streamAbort = useRef<AbortController | null>(null);
+  /** Intent already handled for the current navigation (reset on new intent). */
+  const handledIntentRef = useRef<string | null>(null);
 
   const refreshMatches = useCallback(async () => {
     try {
@@ -784,6 +789,7 @@ export default function JobPool() {
         if (cancelled) return;
         setSessions(loadedSessions);
         applyPreference(pref);
+        setPrefsLoaded(true);
         // Only adopt a task belonging to the default (initially selected) site,
         // so the panel never acts on another site's task.
         const siteTasks = tasks.filter((item) => item.site === DEFAULT_SITE);
@@ -1086,6 +1092,62 @@ export default function JobPool() {
   const sessionStatusLabel =
     SESSION_STATUS_LABELS[selectedSession?.status ?? "needs_login"] ?? "未知";
   const sessionReady = selectedSession?.status === "ready";
+
+  /**
+   * Consume a one-shot `intent` query param set by the command palette. Each
+   * intent runs at most once per navigation, only after the data it depends on
+   * has loaded, and never while a create/batch operation is already in flight.
+   */
+  useEffect(() => {
+    const intent = searchParams.get("intent");
+    if (!intent) return;
+    if (handledIntentRef.current === intent) return;
+    if (creating || batchBusy) return;
+
+    const removeIntent = () => {
+      const next = new URLSearchParams(searchParams);
+      next.delete("intent");
+      setSearchParams(next, { replace: true });
+    };
+
+    if (intent === "crawl") {
+      // Wait for the site sessions and preferences to finish loading.
+      if (!prefsLoaded || sessions === null) return;
+      handledIntentRef.current = intent;
+      if (sessionReady) {
+        void handleCreateTask();
+      } else {
+        push("请先登录站点再开始爬取", "error");
+        window.location.hash = "site-session";
+        const card = document.getElementById("site-session");
+        card?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+        card?.focus?.();
+      }
+      removeIntent();
+    } else if (intent === "match") {
+      // Wait for the job list to finish loading.
+      if (!prefsLoaded || jobsLoading) return;
+      handledIntentRef.current = intent;
+      if ((jobsPage?.items.length ?? 0) > 0) {
+        void handleBatchMatch();
+      } else {
+        push("暂无岗位可匹配", "info");
+      }
+      removeIntent();
+    }
+    // Handlers are read from this render's closure on purpose; the
+    // handledIntentRef guard keeps the intent a one-shot action.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    searchParams,
+    prefsLoaded,
+    sessions,
+    sessionReady,
+    jobsLoading,
+    jobsPage,
+    creating,
+    batchBusy,
+  ]);
 
   /** One job entry: a desktop directory row that stacks into a compact card. */
   function renderJobEntry(job: Job, index: number, featured: boolean) {
