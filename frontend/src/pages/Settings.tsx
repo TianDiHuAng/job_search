@@ -122,7 +122,7 @@ export default function Settings() {
               <Brand />
             </Link>
             <span className="hidden text-slate-300 sm:inline">|</span>
-            <span className="hidden truncate font-display text-lg font-bold tracking-tight text-ink sm:inline">
+            <span className="hidden truncate font-display text-lg font-bold tracking-tight text-white sm:inline">
               LLM 设置
             </span>
           </div>
@@ -135,10 +135,10 @@ export default function Settings() {
       <main className="jp-shell max-w-3xl py-8 sm:py-10">
         <div className="jp-card animate-rise p-6 sm:p-8">
           <p className="jp-eyebrow">MODEL SETTINGS</p>
-          <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-ink">
+          <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-white">
             模型服务配置
           </h1>
-          <p className="mt-2 text-sm text-slate-500">
+          <p className="mt-2 text-sm text-slate-400">
             配置用于 AI 功能的 OpenAI 兼容接口。API 密钥仅会加密保存，并以掩码形式显示。
           </p>
 
@@ -147,7 +147,7 @@ export default function Settings() {
               {loadError}
             </p>
           ) : loading ? (
-            <p className="mt-4 text-sm text-slate-500">加载中…</p>
+            <p className="mt-4 text-sm text-slate-400">加载中…</p>
           ) : (
             <form className="mt-7 space-y-5" onSubmit={handleSubmit}>
               <label className="block">
@@ -184,7 +184,7 @@ export default function Settings() {
                   className="jp-input"
                   placeholder={hasKey ? "留空则保持现有密钥不变" : "请输入 API 密钥"}
                 />
-                <span className="mt-1.5 block text-xs text-slate-500">
+                <span className="mt-1.5 block text-xs text-slate-400">
                   {hasKey
                     ? `已保存密钥：${masked}（留空保存则保持不变）`
                     : "尚未配置密钥"}
@@ -197,7 +197,7 @@ export default function Settings() {
                 </p>
               ) : null}
               {saveMessage ? (
-                <p role="status" className="text-sm font-medium text-emerald-600">
+                <p role="status" className="text-sm font-medium text-emerald-300">
                   {saveMessage}
                 </p>
               ) : null}
@@ -207,8 +207,8 @@ export default function Settings() {
                   role="status"
                   className={
                     checkResult.ok
-                      ? "text-sm font-medium text-emerald-600"
-                      : "text-sm font-medium text-amber-700"
+                      ? "text-sm font-medium text-emerald-300"
+                      : "text-sm font-medium text-amber-200"
                   }
                 >
                   {checkResult.ok ? "连接成功：" : "连接失败："}

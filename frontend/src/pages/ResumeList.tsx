@@ -161,10 +161,10 @@ export default function ResumeList() {
         <div className="flex animate-rise flex-wrap items-end justify-between gap-4">
           <div>
             <p className="jp-eyebrow">RESUME LIBRARY</p>
-            <h1 className="mt-2 font-display text-3xl font-bold tracking-tight text-ink sm:text-4xl">
+            <h1 className="mt-2 font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">
               我的简历
             </h1>
-            <p className="mt-2 text-sm text-slate-500">管理并编辑你的简历文档。</p>
+            <p className="mt-2 text-sm text-slate-400">管理并编辑你的简历文档。</p>
           </div>
           <button
             type="button"
@@ -179,10 +179,10 @@ export default function ResumeList() {
         <section className="jp-card mt-8 animate-rise p-5 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <h2 className="font-display text-lg font-bold tracking-tight text-ink">
+              <h2 className="font-display text-lg font-bold tracking-tight text-white">
                 上传简历解析
               </h2>
-              <p className="mt-1 text-sm text-slate-500">
+              <p className="mt-1 text-sm text-slate-400">
                 支持 PDF、DOCX、MD、TXT，文件最大 10 MiB。
               </p>
             </div>
@@ -201,7 +201,7 @@ export default function ResumeList() {
                     setSelectedFile(event.target.files?.[0] ?? null);
                     setError(null);
                   }}
-                  className="block max-w-full cursor-pointer text-sm text-slate-600 file:mr-3 file:rounded-xl file:border-0 file:bg-brand-50 file:px-3.5 file:py-2 file:text-sm file:font-semibold file:text-brand-600 hover:file:bg-brand-50/80"
+                  className="block max-w-full cursor-pointer text-sm text-slate-300 file:mr-3 file:rounded-xl file:border-0 file:bg-white/10 file:px-3.5 file:py-2 file:text-sm file:font-semibold file:text-cyan-200 hover:file:bg-white/[0.15]"
                 />
                 <button
                   type="button"
@@ -218,7 +218,7 @@ export default function ResumeList() {
               <div>
                 <label
                   htmlFor="import-resume-name"
-                  className="block text-sm font-medium text-slate-700"
+                  className="block text-sm font-medium text-slate-200"
                 >
                   建议简历名称
                 </label>
@@ -231,17 +231,17 @@ export default function ResumeList() {
                   className="jp-input mt-1 max-w-md"
                 />
               </div>
-              <div className="rounded-2xl border border-line bg-porcelain/60 p-4 text-sm text-ink-700">
-                <h3 className="font-display text-sm font-bold text-ink">识别结果预览</h3>
+              <div className="rounded-2xl border border-white/10 bg-white/5 p-4 text-sm text-slate-200">
+                <h3 className="font-display text-sm font-bold text-white">识别结果预览</h3>
                 <dl className="mt-2 grid gap-x-6 gap-y-1 sm:grid-cols-2">
-                  <div><dt className="inline text-slate-500">姓名：</dt><dd className="inline">{preview.data.basics.name || "未识别"}</dd></div>
-                  <div><dt className="inline text-slate-500">求职意向：</dt><dd className="inline">{preview.data.basics.headline || "未识别"}</dd></div>
-                  <div><dt className="inline text-slate-500">邮箱：</dt><dd className="inline">{preview.data.basics.email || "未识别"}</dd></div>
-                  <div><dt className="inline text-slate-500">电话：</dt><dd className="inline">{preview.data.basics.phone || "未识别"}</dd></div>
-                  <div><dt className="inline text-slate-500">所在地：</dt><dd className="inline">{preview.data.basics.location || "未识别"}</dd></div>
+                  <div><dt className="inline text-slate-400">姓名：</dt><dd className="inline">{preview.data.basics.name || "未识别"}</dd></div>
+                  <div><dt className="inline text-slate-400">求职意向：</dt><dd className="inline">{preview.data.basics.headline || "未识别"}</dd></div>
+                  <div><dt className="inline text-slate-400">邮箱：</dt><dd className="inline">{preview.data.basics.email || "未识别"}</dd></div>
+                  <div><dt className="inline text-slate-400">电话：</dt><dd className="inline">{preview.data.basics.phone || "未识别"}</dd></div>
+                  <div><dt className="inline text-slate-400">所在地：</dt><dd className="inline">{preview.data.basics.location || "未识别"}</dd></div>
                 </dl>
-                <p className="mt-3 text-slate-600">{preview.data.summary || "未识别个人简介"}</p>
-                <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-slate-600">
+                <p className="mt-3 text-slate-300">{preview.data.summary || "未识别个人简介"}</p>
+                <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-slate-300">
                   <li>工作经历：{preview.data.work.length}</li>
                   <li>教育经历：{preview.data.education.length}</li>
                   <li>项目：{preview.data.projects.length}</li>
@@ -251,7 +251,7 @@ export default function ResumeList() {
                 </ul>
               </div>
               {preview.warnings.length > 0 ? (
-                <div className="rounded-2xl border border-amber/30 bg-amber/5 p-3 text-sm text-amber-900">
+                <div className="rounded-2xl border border-amber-400/30 bg-amber-400/10 p-3 text-sm text-amber-200">
                   <p className="font-medium">解析提示（不影响创建）</p>
                   <ul className="mt-1 list-disc pl-5">
                     {preview.warnings.map((warning, index) => <li key={`${warning}-${index}`}>{warning}</li>)}
@@ -287,7 +287,7 @@ export default function ResumeList() {
         ) : null}
 
         {loading ? (
-          <p className="mt-6 text-sm text-slate-500">加载中…</p>
+          <p className="mt-6 text-sm text-slate-400">加载中…</p>
         ) : items === null ? null : items.length === 0 ? (
           <div className="jp-empty mt-6">
             还没有简历，点击“新建简历”开始创建。
@@ -301,16 +301,16 @@ export default function ResumeList() {
                   className="jp-card jp-card-hover group flex h-full flex-col justify-between gap-5 p-5"
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <p className="min-w-0 truncate font-display text-base font-bold tracking-tight text-ink">
+                    <p className="min-w-0 truncate font-display text-base font-bold tracking-tight text-white">
                       {item.name}
                     </p>
                     <span className="jp-chip shrink-0">{templateLabel(item.template_id)}</span>
                   </div>
                   <div className="flex items-center justify-between gap-3">
-                    <span className="text-xs text-slate-500">
+                    <span className="text-xs text-slate-400">
                       最近更新：{formatUpdatedAt(item.updated_at)}
                     </span>
-                    <span className="grid h-8 w-8 place-items-center rounded-full border border-line text-slate-400 transition group-hover:border-brand/30 group-hover:text-brand-600">
+                    <span className="grid h-8 w-8 place-items-center rounded-full border border-white/10 text-slate-400 transition group-hover:border-cyan-400/40 group-hover:text-cyan-300">
                       <svg
                         viewBox="0 0 24 24"
                         fill="none"

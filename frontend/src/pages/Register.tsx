@@ -15,7 +15,7 @@ function Feature({
 }) {
   return (
     <li className="flex items-start gap-3 rounded-2xl p-3.5 jp-glass">
-      <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/10 text-accent ring-1 ring-inset ring-white/15">
+      <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/10 text-accent ring-1 ring-inset ring-white/[0.15]">
         {icon}
       </span>
       <span className="min-w-0">
@@ -72,7 +72,7 @@ export default function Register() {
         <div className="pointer-events-none absolute inset-0 jp-hero-grid" aria-hidden="true" />
         <div className="relative flex items-center justify-between">
           <Brand className="text-white" wordmarkClassName="text-white" />
-          <span className="jp-chip border-white/15 bg-white/10 text-white/70 ring-white/15">
+          <span className="jp-chip border-white/[0.15] bg-white/10 text-white/70 ring-white/[0.15]">
             求职工作台
           </span>
         </div>
@@ -83,11 +83,11 @@ export default function Register() {
             <span className="block text-2xl font-bold leading-none text-white/70">
               JobPilot
             </span>
-            <span className="mt-2 block text-balance text-4xl font-bold leading-[1.12] xl:text-5xl">
+            <span className="mt-2 block text-balance text-4xl font-bold leading-[1.12] xl:text-5xl jp-gradient-text">
               求职工作台
             </span>
           </h1>
-          <p className="mt-4 text-sm leading-relaxed text-white/65">
+          <p className="mt-4 text-sm leading-relaxed text-white/70">
             创建账号，把简历、岗位与投递进度收进同一个工作台。
           </p>
 
@@ -134,14 +134,17 @@ export default function Register() {
       {/* Right: form pane. */}
       <main className="flex items-center justify-center px-4 py-10 sm:px-6 lg:py-16">
         <div className="w-full max-w-sm animate-rise">
-          <div className="mb-8 flex items-center lg:hidden">
+          <div className="mb-8 lg:hidden">
             <Brand />
+            <p className="mt-3 jp-gradient-text font-display text-2xl font-bold tracking-tight">
+              求职工作台
+            </p>
           </div>
           <div className="jp-card p-7 sm:p-8">
-            <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
+            <h1 className="font-display text-2xl font-bold tracking-tight text-white">
               注册 JobPilot
             </h1>
-            <p className="mt-1.5 text-sm text-slate-500">创建账号，开始打造你的简历。</p>
+            <p className="mt-1.5 text-sm text-slate-400">创建账号，开始打造你的简历。</p>
             <form className="mt-7 space-y-4" onSubmit={handleSubmit}>
               <label className="block">
                 <span className="jp-label">邮箱</span>
@@ -176,10 +179,10 @@ export default function Register() {
                 {submitting ? "注册中…" : "注册"}
               </button>
             </form>
-            <p className="mt-6 text-center text-sm text-slate-500">
+            <p className="mt-6 text-center text-sm text-slate-400">
               已有账号？{" "}
               <Link
-                className="font-semibold text-brand-600 underline-offset-4 hover:underline"
+                className="font-semibold text-cyan-300 underline-offset-4 hover:text-cyan-200 hover:underline"
                 to="/login"
               >
                 去登录
