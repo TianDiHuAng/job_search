@@ -1,4 +1,4 @@
-export type ThemeId = "aurora" | "editorial" | "brutal" | "neon";
+export type ThemeId = "aurora" | "editorial" | "brutal" | "neon" | "chrome";
 
 export const THEME_STORAGE_KEY = "jobpilot.theme";
 export const DEFAULT_THEME: ThemeId = "aurora";
@@ -35,6 +35,12 @@ export const THEMES: ThemeOption[] = [
     hint: "近黑 · 荧光青绿 · 网格",
     swatch: ["#00F5C3", "#7CFF3F"],
   },
+  {
+    id: "chrome",
+    label: "液态铬",
+    hint: "液态金属 · 扫描线 · 单色铬",
+    swatch: ["#94A3B8", "#E2E8F0"],
+  },
 ];
 
 export const THEME_IDS = THEMES.map((theme) => theme.id);
@@ -65,6 +71,7 @@ export function applyTheme(theme: ThemeId): void {
       editorial: "#F7F4EE",
       brutal: "#F2EFE6",
       neon: "#05070A",
+      chrome: "#05070B",
     };
     meta.setAttribute("content", colors[theme]);
   }

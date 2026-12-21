@@ -9,7 +9,7 @@
       (function () {
         try {
           var t = localStorage.getItem("jobpilot.theme");
-          var allowed = ["aurora", "editorial", "brutal", "neon"];
+          var allowed = ["aurora", "editorial", "brutal", "neon", "chrome"];
           document.documentElement.dataset.theme = allowed.indexOf(t) >= 0 ? t : "aurora";
         } catch (e) {}
       })();

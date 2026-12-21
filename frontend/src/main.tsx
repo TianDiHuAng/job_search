@@ -25,6 +25,7 @@ ReactDOM.createRoot(root).render(
       </BrowserRouter>
       <CursorGlow />
       <ScrollProgress />
+      <div className="jp-scanlines" aria-hidden />
       <ThemeSwitcher />
     </ThemeProvider>
   </React.StrictMode>,
