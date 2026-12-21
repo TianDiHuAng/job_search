@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import api from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { Brand } from "../components/Brand";
+import WorkspaceOverview from "../components/WorkspaceOverview";
 import Marquee from "../fx/Marquee";
 import Reveal from "../fx/Reveal";
 import Icon from "../ui/Icon";
@@ -62,26 +63,22 @@ export default function ResumeList() {
     return fallback;
   }
 
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .get<ResumeListItem[]>("/resumes")
-      .then(({ data }) => {
-        if (!cancelled) {
-          setItems(data);
-          setLoading(false);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setError("简历列表加载失败，请刷新重试。");
-          setLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const { data } = await api.get<ResumeListItem[]>("/resumes");
+      setItems(data);
+      setError(null);
+    } catch {
+      setError("简历列表加载失败，请刷新重试。");
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   async function handleCreate() {
     setCreating(true);
@@ -212,6 +209,13 @@ export default function ResumeList() {
           </div>
         </Reveal>
 
+        <Reveal delay={110}>
+          <WorkspaceOverview
+            resumeCount={items?.length ?? null}
+            onCreateResume={handleCreate}
+          />
+        </Reveal>
+
         <Reveal delay={140}>
           <section className="jp-card p-5 sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-2">
@@ -316,9 +320,21 @@ export default function ResumeList() {
         </Reveal>
 
         {error ? (
-          <p role="alert" className="text-sm font-medium text-danger">
-            {error}
-          </p>
+          <div
+            role="alert"
+            className="flex flex-wrap items-center gap-3 text-sm font-medium text-danger"
+          >
+            <span>{error}</span>
+            {items === null ? (
+              <button
+                type="button"
+                onClick={() => void load()}
+                className="jp-btn jp-btn-ghost jp-btn-sm"
+              >
+                重试
+              </button>
+            ) : null}
+          </div>
         ) : null}
 
         {loading ? (

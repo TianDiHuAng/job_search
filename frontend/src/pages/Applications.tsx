@@ -222,12 +222,19 @@ export default function Applications() {
         </section>
 
         {loadError ? (
-          <p
+          <div
             role="alert"
-            className="rounded-2xl border border-danger/30 bg-danger/10 p-3.5 text-sm font-medium text-danger"
+            className="flex flex-wrap items-center gap-3 rounded-2xl border border-danger/30 bg-danger/10 p-3.5 text-sm font-medium text-danger"
           >
-            {loadError}
-          </p>
+            <span>{loadError}</span>
+            <button
+              type="button"
+              onClick={() => void load()}
+              className="jp-btn jp-btn-ghost jp-btn-sm"
+            >
+              重试
+            </button>
+          </div>
         ) : null}
         {actionError ? (
           <p
@@ -246,7 +253,10 @@ export default function Applications() {
           </div>
         ) : isEmpty ? (
           <div className="jp-empty">
-            还没有投递记录，去岗位池点击“准备投递”即可加入看板。
+            <p>还没有投递记录，去岗位池点击“准备投递”即可加入看板。</p>
+            <Link to="/jobs" className="jp-btn jp-btn-ghost jp-btn-sm mt-3 inline-flex">
+              去岗位池
+            </Link>
           </div>
         ) : (
           <Reveal delay={120}>

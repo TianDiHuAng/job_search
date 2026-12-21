@@ -59,6 +59,7 @@ import {
 const PAGE_SIZE = 10;
 const MATERIAL_ERROR_FALLBACK = "生成失败，请稍后重试。";
 const PREPARE_ERROR_FALLBACK = "准备投递失败，请稍后重试。";
+const JOBS_LOAD_ERROR = "岗位列表加载失败，请刷新重试。";
 
 /** Real capability labels reused as a thin editorial marquee rail. */
 const CAPABILITY_RAIL = ["简历解析", "岗位抓取", "智能匹配", "定制素材", "投递看板"];
@@ -654,9 +655,10 @@ export default function JobPool() {
         });
         setJobsPage(page);
         setOffset(nextOffset);
+        setError((prev) => (prev === JOBS_LOAD_ERROR ? null : prev));
         void refreshMatches();
       } catch {
-        setError("岗位列表加载失败，请刷新重试。");
+        setError(JOBS_LOAD_ERROR);
       } finally {
         setJobsLoading(false);
       }
@@ -1161,9 +1163,21 @@ export default function JobPool() {
           <SectionRail />
           <div className="min-w-0 space-y-6 sm:space-y-8">
         {error ? (
-          <p role="alert" className="rounded-2xl border border-danger/30 bg-danger/10 p-3.5 text-sm font-medium text-danger">
-            {error}
-          </p>
+          <div
+            role="alert"
+            className="flex flex-wrap items-center gap-3 rounded-2xl border border-danger/30 bg-danger/10 p-3.5 text-sm font-medium text-danger"
+          >
+            <span>{error}</span>
+            {error === JOBS_LOAD_ERROR ? (
+              <button
+                type="button"
+                onClick={() => void loadJobs(offset)}
+                className="jp-btn jp-btn-ghost jp-btn-sm"
+              >
+                重试
+              </button>
+            ) : null}
+          </div>
         ) : null}
         {statusMessage ? (
           <p role="status" className="text-sm font-medium text-success">
@@ -1172,7 +1186,7 @@ export default function JobPool() {
         ) : null}
 
         <Reveal delay={120}>
-          <section className="jp-card p-5 sm:p-6">
+          <section id="site-session" className="jp-card scroll-mt-24 p-5 sm:p-6">
             <div>
               <span className="jp-label">爬取站点</span>
             <div role="group" aria-label="爬取站点" className="jp-seg">
@@ -1501,7 +1515,16 @@ export default function JobPool() {
             </div>
           ) : !jobsPage || jobsPage.items.length === 0 ? (
             <div className="jp-empty mt-5">
-              还没有岗位，创建爬取任务后即可在此查看。
+              <p>还没有岗位，创建爬取任务后即可在此查看。</p>
+              <button
+                type="button"
+                onClick={() => {
+                  window.location.hash = "site-session";
+                }}
+                className="jp-btn jp-btn-ghost jp-btn-sm mt-3"
+              >
+                去登录站点
+              </button>
             </div>
           ) : (
             <ul className="mt-6">
