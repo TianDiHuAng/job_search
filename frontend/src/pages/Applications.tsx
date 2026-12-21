@@ -26,6 +26,8 @@ import {
 import { Brand } from "../components/Brand";
 import Reveal from "../fx/Reveal";
 import TiltCard from "../fx/TiltCard";
+import Skeleton from "../ui/Skeleton";
+import { useToast } from "../ui/Toast";
 
 /** Board columns in workflow order, with their Chinese display labels. */
 const STATUS_COLUMNS: { status: string; label: string }[] = [
@@ -96,6 +98,7 @@ export default function Applications() {
   const [prepareResults, setPrepareResults] = useState<
     Record<number, ApplicationPrepareResult>
   >({});
+  const { push } = useToast();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -120,9 +123,11 @@ export default function Applications() {
     setActionError(null);
     try {
       await updateApplication(application.id, { status: next });
+      push("状态已更新", "success");
       await load();
     } catch {
       setActionError(STATUS_ERROR);
+      push(STATUS_ERROR, "error");
     } finally {
       setBusyId(null);
     }
@@ -134,6 +139,7 @@ export default function Applications() {
     setActionError(null);
     try {
       await updateApplication(application.id, { notes });
+      push("备注已保存", "success");
       setNotesDraft((prev) => {
         const next = { ...prev };
         delete next[application.id];
@@ -142,6 +148,7 @@ export default function Applications() {
       await load();
     } catch {
       setActionError(NOTES_ERROR);
+      push(NOTES_ERROR, "error");
     } finally {
       setBusyId(null);
     }
@@ -159,9 +166,11 @@ export default function Applications() {
       }
       const result = await prepareApplication(payload);
       setPrepareResults((prev) => ({ ...prev, [application.id]: result }));
+      push("投递材料已准备", "success");
       await load();
     } catch {
       setActionError(PREPARE_ERROR);
+      push(PREPARE_ERROR, "error");
     } finally {
       setBusyId(null);
     }
@@ -228,7 +237,11 @@ export default function Applications() {
         ) : null}
 
         {loading && items === null ? (
-          <p className="text-sm text-muted">加载中…</p>
+          <div className="flex gap-4" aria-busy="true" aria-label="投递记录加载中">
+            {[0, 1, 2].map((key) => (
+              <Skeleton key={key} className="h-56 w-72 shrink-0" />
+            ))}
+          </div>
         ) : isEmpty ? (
           <div className="jp-empty">
             还没有投递记录，去岗位池点击“准备投递”即可加入看板。

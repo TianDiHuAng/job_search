@@ -1,24 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
+import api from "../api/client";
 import { useTheme } from "../theme/ThemeContext";
 import { THEMES } from "../theme/theme";
+import { useToast } from "../ui/Toast";
 
 interface Command {
   id: string;
   label: string;
   hint: string;
   keywords: string;
-  run: () => void;
+  run: () => void | Promise<void>;
 }
 
 export default function CommandPalette() {
   const navigate = useNavigate();
   const { setTheme } = useTheme();
+  const { push } = useToast();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
 
   const commands = useMemo<Command[]>(() => {
     const go = (path: string) => () => {
@@ -30,6 +35,23 @@ export default function CommandPalette() {
       { id: "jobs", label: "岗位池", hint: "跳转", keywords: "jobs 岗位 爬取 匹配", run: go("/jobs") },
       { id: "applications", label: "投递看板", hint: "跳转", keywords: "applications 看板 投递", run: go("/applications") },
       { id: "settings", label: "LLM 设置", hint: "跳转", keywords: "settings llm 设置 模型", run: go("/settings") },
+      {
+        id: "new-resume",
+        label: "新建简历",
+        hint: "动作",
+        keywords: "new resume create 新建 创建 简历",
+        run: async () => {
+          setOpen(false);
+          try {
+            const { data } = await api.post<{ id: number }>("/resumes", {});
+            push("简历已创建", "success");
+            navigate(`/resumes/${data.id}`);
+          } catch {
+            push("创建简历失败，请稍后重试", "error");
+            navigate("/");
+          }
+        },
+      },
     ];
     const themes: Command[] = THEMES.map((theme) => ({
       id: `theme-${theme.id}`,
@@ -42,7 +64,7 @@ export default function CommandPalette() {
       },
     }));
     return [...routes, ...themes];
-  }, [navigate, setTheme]);
+  }, [navigate, setTheme, push]);
 
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -82,6 +104,8 @@ export default function CommandPalette() {
       setQuery("");
       setActive(0);
       window.setTimeout(() => inputRef.current?.focus(), 20);
+    } else {
+      triggerRef.current?.focus();
     }
   }, [open]);
 
@@ -92,6 +116,7 @@ export default function CommandPalette() {
   return (
     <>
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen(true)}
         className="jp-btn jp-btn-ghost fixed bottom-4 left-4 z-50 gap-2 px-3 py-2 text-xs shadow-lift"
@@ -110,10 +135,29 @@ export default function CommandPalette() {
           }}
         >
           <div
+            ref={dialogRef}
             role="dialog"
             aria-modal="true"
             aria-label="命令面板"
             className="jp-card w-full max-w-lg overflow-hidden p-0 shadow-lift animate-rise"
+            onKeyDown={(event) => {
+              if (event.key !== "Tab") return;
+              const node = dialogRef.current;
+              if (!node) return;
+              const focusable = Array.from(
+                node.querySelectorAll<HTMLElement>('input, button, [tabindex]:not([tabindex="-1"])'),
+              ).filter((element) => !element.hasAttribute("disabled"));
+              if (focusable.length === 0) return;
+              const first = focusable[0];
+              const last = focusable[focusable.length - 1];
+              if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+              } else if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+              }
+            }}
           >
             <div className="flex items-center gap-2 border-b px-4 py-3" style={{ borderColor: "var(--border)" }}>
               <span className="font-mono text-xs" style={{ color: "rgb(var(--c-primary))" }}>

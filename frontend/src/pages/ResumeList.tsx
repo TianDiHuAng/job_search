@@ -6,6 +6,7 @@ import { useAuth } from "../auth/AuthContext";
 import { Brand } from "../components/Brand";
 import Marquee from "../fx/Marquee";
 import Reveal from "../fx/Reveal";
+import Skeleton from "../ui/Skeleton";
 import type { Resume, ResumeListItem, ResumeParseResult } from "../types/resume";
 
 function formatUpdatedAt(value: string): string {
@@ -318,7 +319,11 @@ export default function ResumeList() {
         ) : null}
 
         {loading ? (
-          <p className="mt-6 text-sm text-muted">加载中…</p>
+          <div className="mt-6 space-y-2" aria-busy="true" aria-label="简历加载中">
+            {[0, 1].map((key) => (
+              <Skeleton key={key} className="h-20 w-full" />
+            ))}
+          </div>
         ) : items === null ? null : items.length === 0 ? (
           <div className="jp-empty mt-6">
             还没有简历，点击“新建简历”开始创建。

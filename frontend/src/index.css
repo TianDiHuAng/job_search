@@ -529,6 +529,23 @@
 }
 [data-theme="chrome"] .jp-scanlines { opacity: .5; }
 
+.jp-skeleton {
+  position: relative;
+  min-height: 1rem;
+  overflow: hidden;
+  border-radius: var(--r-md);
+  background: var(--chip-bg);
+}
+.jp-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgb(var(--c-fg) / .07), transparent);
+  animation: jp-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes jp-shimmer { 100% { transform: translateX(100%); } }
+
 @media (max-width: 640px) {
   /* Keep fixed utility controls from covering page content on phones. */
   body { padding-bottom: 4.75rem; }

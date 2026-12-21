@@ -15,6 +15,8 @@ import { Link, useNavigate } from "react-router-dom";
 import { prepareApplication } from "../api/applications";
 import Marquee from "../fx/Marquee";
 import Reveal from "../fx/Reveal";
+import Skeleton from "../ui/Skeleton";
+import { useToast } from "../ui/Toast";
 
 import {
   beginSiteLogin,
@@ -457,6 +459,7 @@ function materialWarning(material: Material | null): string {
  * React text node (never raw HTML) and no token ever appears in a URL.
  */
 function MaterialsPanel({ jobId, useLlm }: { jobId: number; useLlm: boolean }) {
+  const { push } = useToast();
   const [greeting, setGreeting] = useState<Material | null>(null);
   const [tailored, setTailored] = useState<Material | null>(null);
   const [busyKind, setBusyKind] = useState<MaterialKind | null>(null);
@@ -484,6 +487,7 @@ function MaterialsPanel({ jobId, useLlm }: { jobId: number; useLlm: boolean }) {
   async function handleCopy(text: string) {
     const ok = await copyTextToClipboard(text);
     setCopyState(ok ? "copied" : "failed");
+    push(ok ? "已复制到剪贴板" : "复制失败，请手动选择文本", ok ? "success" : "error");
   }
 
   const greetingText = greeting ? materialGreetingText(greeting) : "";
@@ -1487,7 +1491,11 @@ export default function JobPool() {
           </form>
 
           {jobsLoading ? (
-            <p className="mt-5 text-sm text-muted">加载中…</p>
+            <div className="mt-6 space-y-3" aria-busy="true" aria-label="岗位加载中">
+              {[0, 1, 2].map((key) => (
+                <Skeleton key={key} className="h-24 w-full" />
+              ))}
+            </div>
           ) : !jobsPage || jobsPage.items.length === 0 ? (
             <div className="jp-empty mt-5">
               还没有岗位，创建爬取任务后即可在此查看。

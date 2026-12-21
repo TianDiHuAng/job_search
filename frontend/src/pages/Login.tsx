@@ -11,95 +11,42 @@ import TiltCard from "../fx/TiltCard";
 
 const capabilities = ["简历解析", "多站点抓取", "智能匹配", "定制简历", "招呼语生成", "投递看板", "复盘追踪"];
 
-function MiniScore({ score }: { score: number }) {
-  const radius = 20;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference * (1 - score / 100);
-  return (
-    <svg viewBox="0 0 48 48" className="h-12 w-12" aria-hidden>
-      <circle cx="24" cy="24" r={radius} fill="none" stroke="rgb(var(--c-hairline))" strokeWidth="4" />
-      <circle
-        cx="24"
-        cy="24"
-        r={radius}
-        fill="none"
-        stroke="rgb(var(--c-primary))"
-        strokeWidth="4"
-        strokeLinecap="round"
-        strokeDasharray={circumference}
-        strokeDashoffset={offset}
-        transform="rotate(-90 24 24)"
-      />
-      <text x="24" y="28" textAnchor="middle" fontSize="11" fontWeight="700" fill="rgb(var(--c-fg))">
-        {score}
-      </text>
-    </svg>
-  );
-}
-
 function PreviewCluster() {
   return (
-    <Parallax className="mx-auto mt-10 hidden w-full max-w-xl md:block" aria-hidden strength={0.6}>
-      <div className="grid grid-cols-12 items-start gap-3">
-        <TiltCard className="jp-depth col-span-7" max={5} style={{ "--depth": 10 } as CSSProperties}>
-          <div className="jp-card h-full p-4">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-[11px] font-semibold" style={{ color: "rgb(var(--c-muted))" }}>
-                  产品预览 · 岗位匹配
-                </p>
-                <p className="mt-2 font-display text-base font-bold">高级后端工程师</p>
-                <p className="mt-1 text-xs" style={{ color: "rgb(var(--c-muted))" }}>
-                  星尘科技 · 上海 · 25-40K
-                </p>
-              </div>
-              <MiniScore score={88} />
+    <Parallax className="mx-auto mt-10 hidden w-full max-w-xl md:block" aria-hidden strength={0.5}>
+      <div className="grid grid-cols-12 items-stretch gap-3">
+        <TiltCard className="jp-depth col-span-7" max={4} style={{ "--depth": 8 } as CSSProperties}>
+          <figure className="jp-card h-full overflow-hidden">
+            <div className="flex items-center justify-between px-3 py-2" style={{ borderBottom: "1px solid var(--border)" }}>
+              <span className="text-[11px] font-semibold" style={{ color: "rgb(var(--c-muted))" }}>
+                岗位目录
+              </span>
+              <span className="jp-chip">真实界面</span>
             </div>
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {["Python", "SQL", "Redis"].map((tag) => (
-                <span key={tag} className="jp-chip">
-                  {tag}
-                </span>
-              ))}
-            </div>
-          </div>
+            <img
+              src="/product/jobs.jpg"
+              alt="岗位目录：筛选、匹配分与岗位条目"
+              className="aspect-[16/10] w-full object-cover object-top"
+              loading="lazy"
+            />
+          </figure>
         </TiltCard>
 
-        <TiltCard className="jp-depth col-span-5" max={5} style={{ "--depth": 14 } as CSSProperties}>
-          <div className="jp-card h-full p-4">
-            <p className="text-[11px] font-semibold" style={{ color: "rgb(var(--c-muted))" }}>
-              产品预览 · 投递看板
-            </p>
-            <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-              {[
-                { label: "准备", value: "3" },
-                { label: "已投", value: "8" },
-                { label: "面试", value: "2" },
-              ].map((cell) => (
-                <div key={cell.label} className="jp-inset px-2 py-3">
-                  <p className="font-display text-lg font-bold">{cell.value}</p>
-                  <p className="mt-0.5 text-[10px]" style={{ color: "rgb(var(--c-muted))" }}>
-                    {cell.label}
-                  </p>
-                </div>
-              ))}
+        <TiltCard className="jp-depth col-span-5" max={4} style={{ "--depth": 12 } as CSSProperties}>
+          <figure className="jp-card h-full overflow-hidden">
+            <div className="flex items-center justify-between px-3 py-2" style={{ borderBottom: "1px solid var(--border)" }}>
+              <span className="text-[11px] font-semibold" style={{ color: "rgb(var(--c-muted))" }}>
+                投递看板
+              </span>
+              <span className="jp-chip">真实界面</span>
             </div>
-          </div>
-        </TiltCard>
-
-        <TiltCard className="jp-depth col-span-12" max={4} style={{ "--depth": 6 } as CSSProperties}>
-          <div className="jp-card p-4">
-            <p className="text-[11px] font-semibold" style={{ color: "rgb(var(--c-muted))" }}>
-              产品预览 · 定制招呼语
-            </p>
-            <p className="mt-2 text-sm leading-relaxed">
-              您好，我关注到贵司正在招聘后端工程师，我在 Python 与分布式系统方面…
-            </p>
-            <div className="mt-3 flex gap-2">
-              <span className="jp-btn jp-btn-primary jp-btn-sm jp-shine">复制</span>
-              <span className="jp-btn jp-btn-ghost jp-btn-sm">重新生成</span>
-            </div>
-          </div>
+            <img
+              src="/product/board.jpg"
+              alt="投递看板：按状态分列的申请卡片"
+              className="aspect-[4/3] w-full object-cover object-left-top"
+              loading="lazy"
+            />
+          </figure>
         </TiltCard>
       </div>
     </Parallax>
