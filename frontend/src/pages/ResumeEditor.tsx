@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import api, { downloadResume, type ResumeExportFormat } from "../api/client";
+import { Brand } from "../components/Brand";
+import Reveal from "../fx/Reveal";
 import ResumeForm from "../editor/ResumeForm";
 import {
   useDebouncedAutosave,
@@ -21,12 +23,12 @@ const STATUS_LABEL: Record<AutosaveStatus, string> = {
 
 function statusClassName(status: AutosaveStatus): string {
   if (status === "conflict" || status === "error") {
-    return "text-amber-700";
+    return "text-warning";
   }
   if (status === "saved") {
-    return "text-emerald-600";
+    return "text-success";
   }
-  return "text-slate-500";
+  return "text-muted";
 }
 
 /** Selectable templates, mirroring `GET /api/templates`. */
@@ -58,7 +60,7 @@ function TemplatePreview({
 }) {
   return (
     <div
-      className="mt-4 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm"
+      className="mt-4 overflow-hidden rounded-xl border border-hairline bg-white shadow-card"
       style={{ height: Math.round(PREVIEW_PAGE_HEIGHT * PREVIEW_SCALE) }}
     >
       <div
@@ -77,14 +79,11 @@ function TemplatePreview({
 
 function CenteredNotice({ title, message }: { title: string; message: string }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-100 px-4">
-      <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-8 text-center">
-        <h1 className="text-base font-semibold text-slate-900">{title}</h1>
-        <p className="mt-2 text-sm text-slate-500">{message}</p>
-        <Link
-          to="/"
-          className="mt-5 inline-block rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
-        >
+    <div className="jp-page flex items-center justify-center px-4">
+      <div className="jp-card w-full max-w-md animate-rise p-8 text-center">
+        <h1 className="font-display text-lg font-bold tracking-tight text-fg">{title}</h1>
+        <p className="mt-2 text-sm text-muted">{message}</p>
+        <Link to="/" className="jp-btn jp-btn-ghost mt-6">
           返回简历列表
         </Link>
       </div>
@@ -224,21 +223,12 @@ export default function ResumeEditor() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-6 py-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <Link
-              to="/"
-              className="shrink-0 text-sm text-slate-500 hover:text-slate-900"
-            >
-              ← 返回列表
-            </Link>
-            <span className="text-slate-300">|</span>
-            <span className="truncate text-lg font-semibold text-slate-900">
-              {resume.name}
-            </span>
-          </div>
+    <div className="jp-page">
+      <header className="sticky top-3 z-40 mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8">
+        <div className="jp-card jp-island flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+          <Link to="/" className="shrink-0">
+            <Brand />
+          </Link>
           <div className="flex flex-wrap items-center justify-end gap-2">
             <div
               className="flex flex-wrap items-center gap-1.5"
@@ -251,13 +241,13 @@ export default function ResumeEditor() {
                   type="button"
                   onClick={() => void handleExport(option.format)}
                   disabled={exporting !== null || status === "conflict"}
-                  className="rounded-md border border-slate-300 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  className="jp-btn jp-btn-ghost jp-btn-sm"
                 >
                   {exporting === option.format ? "导出中…" : option.label}
                 </button>
               ))}
             </div>
-            <span className={`text-sm ${statusClassName(status)}`} role="status">
+            <span className={`text-sm font-medium ${statusClassName(status)}`} role="status">
               {STATUS_LABEL[status]}
             </span>
           </div>
@@ -265,24 +255,39 @@ export default function ResumeEditor() {
       </header>
 
       {exportError ? (
-        <div className="mx-auto max-w-6xl px-6 pt-4">
-          <p role="alert" className="text-sm text-amber-700">
+        <div className="jp-shell max-w-6xl pt-4">
+          <p role="alert" className="text-sm font-medium text-warning">
             {exportError}
           </p>
         </div>
       ) : null}
 
-      <main className="mx-auto grid max-w-6xl gap-6 px-6 py-8 lg:grid-cols-3">
-        <div className="lg:col-span-2">
+      <section className="jp-shell relative max-w-6xl overflow-hidden pt-6">
+        <span className="jp-bg-word" aria-hidden>
+          EDIT
+        </span>
+        <Reveal>
+          <div className="relative z-10">
+            <p className="jp-eyebrow">RESUME EDITOR</p>
+            <h1 className="mt-2 break-words font-display text-3xl font-bold tracking-tight text-fg sm:text-4xl lg:text-5xl">
+              {resume.name}
+            </h1>
+            <p className="mt-2 text-sm text-muted">预览使用所选模板，随右侧编辑实时更新。</p>
+          </div>
+        </Reveal>
+      </section>
+
+      <main className="jp-shell grid max-w-6xl gap-6 py-8 lg:grid-cols-3">
+        <Reveal delay={80} className="lg:col-span-2">
           {status === "conflict" ? (
             <div
               role="alert"
-              className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+              className="mb-4 rounded-2xl border border-warning/40 bg-warning/10 px-4 py-3.5 text-sm text-warning"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <p className="font-medium">内容已更新，请刷新</p>
-                  <p className="mt-1 text-xs leading-relaxed text-amber-800">
+                  <p className="font-semibold">内容已更新，请刷新</p>
+                  <p className="mt-1 text-xs leading-relaxed text-warning/80">
                     这份简历在其它标签页或设备上被修改过。为避免覆盖对方的修改，自动保存已暂停；
                     请刷新页面获取最新内容后再继续编辑。
                   </p>
@@ -290,7 +295,7 @@ export default function ResumeEditor() {
                 <button
                   type="button"
                   onClick={() => window.location.reload()}
-                  className="shrink-0 rounded-md border border-amber-400 bg-white px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-100"
+                  className="shrink-0 rounded-xl border border-warning/40 bg-surface px-3 py-1.5 text-xs font-semibold text-warning transition hover:bg-warning/15"
                 >
                   刷新页面
                 </button>
@@ -303,13 +308,14 @@ export default function ResumeEditor() {
             onChange={handleChange}
             readOnly={status === "conflict"}
           />
-        </div>
+        </Reveal>
 
         <aside className="lg:col-span-1">
-          <div className="lg:sticky lg:top-6 rounded-xl border border-slate-200 bg-white p-5">
+          <Reveal delay={140} className="h-full">
+          <div className="jp-card p-5 lg:sticky lg:top-6">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-slate-900">预览</h2>
-              <span className="text-xs text-slate-400">实时</span>
+              <h2 className="font-display text-base font-bold tracking-tight text-fg">预览</h2>
+              <span className="text-xs text-muted">实时</span>
             </div>
 
             <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="选择模板">
@@ -326,8 +332,8 @@ export default function ResumeEditor() {
                     onClick={() => void handleTemplateChange(option.id)}
                     className={
                       active
-                        ? "rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white disabled:opacity-60"
-                        : "rounded-md border border-slate-300 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        ? "jp-navlink jp-navlink-active disabled:opacity-60"
+                        : "jp-navlink disabled:opacity-50"
                     }
                   >
                     {option.label}
@@ -337,17 +343,14 @@ export default function ResumeEditor() {
             </div>
 
             {templateError ? (
-              <p role="alert" className="mt-2 text-xs text-amber-700">
+              <p role="alert" className="mt-2 text-xs font-medium text-warning">
                 {templateError}
               </p>
             ) : null}
 
-            <p className="mt-2 text-xs text-slate-500">
-              预览使用所选模板，随右侧编辑实时更新。
-            </p>
-
             <TemplatePreview templateId={resume.template_id} data={data} />
           </div>
+          </Reveal>
         </aside>
       </main>
     </div>

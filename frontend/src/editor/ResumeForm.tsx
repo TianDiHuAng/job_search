@@ -31,12 +31,13 @@ interface SectionSpec {
 }
 
 const INPUT_CLASS =
-  "w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none " +
-  "focus:border-slate-500 disabled:bg-slate-100 disabled:text-slate-500";
+  "jp-input disabled:bg-surface disabled:text-muted";
+
+const TEXTAREA_CLASS =
+  "jp-textarea disabled:bg-surface disabled:text-muted";
 
 const SECONDARY_BUTTON_CLASS =
-  "shrink-0 rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-600 " +
-  "hover:bg-slate-100 disabled:opacity-50";
+  "jp-btn jp-btn-ghost jp-btn-sm shrink-0";
 
 const SECTIONS: SectionSpec[] = [
   {
@@ -163,7 +164,7 @@ interface TextFieldProps {
 function TextField({ label, value, placeholder, readOnly, onChange }: TextFieldProps) {
   return (
     <label className="block">
-      <span className="mb-1 block text-xs font-medium text-slate-600">{label}</span>
+      <span className="jp-label">{label}</span>
       <input
         type="text"
         value={value}
@@ -238,7 +239,7 @@ interface EntryFieldProps {
 
 function EntryField({ field, entry, readOnly, onEntryChange }: EntryFieldProps) {
   const label = (
-    <span className="mb-1 block text-xs font-medium text-slate-600">{field.label}</span>
+    <span className="jp-label">{field.label}</span>
   );
 
   if (field.list) {
@@ -267,7 +268,7 @@ function EntryField({ field, entry, readOnly, onEntryChange }: EntryFieldProps) 
           onChange={(event) =>
             onEntryChange(writeString(entry, field.key, event.target.value))
           }
-          className={INPUT_CLASS}
+          className={TEXTAREA_CLASS}
         />
       </label>
     );
@@ -298,24 +299,24 @@ function RepeatableSection({
   onChange,
 }: RepeatableSectionProps) {
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-5">
+    <section className="jp-card p-5">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold text-slate-900">{section.title}</h2>
-          <p className="mt-0.5 text-xs text-slate-500">{section.hint}</p>
+          <h2 className="font-display text-base font-bold tracking-tight text-fg">{section.title}</h2>
+          <p className="mt-0.5 text-xs text-muted">{section.hint}</p>
         </div>
         <button
           type="button"
           disabled={readOnly}
           onClick={() => onChange([...items, { ...section.blank }])}
-          className="rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+          className="jp-btn jp-btn-ghost jp-btn-sm"
         >
           + {section.addLabel}
         </button>
       </div>
 
       {items.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-slate-200 px-3 py-4 text-center text-xs text-slate-400">
+        <p className="rounded-xl border border-dashed border-hairline px-3 py-5 text-center text-xs text-muted">
           暂无内容，点击右上角添加。
         </p>
       ) : (
@@ -323,15 +324,15 @@ function RepeatableSection({
           {items.map((entry, index) => (
             <div
               key={index}
-              className="rounded-lg border border-slate-200 bg-slate-50/60 p-3"
+              className="rounded-xl border border-hairline jp-inset p-3.5"
             >
               <div className="mb-2 flex items-center justify-between">
-                <span className="text-xs text-slate-400">第 {index + 1} 项</span>
+                <span className="text-xs font-medium text-muted">第 {index + 1} 项</span>
                 <button
                   type="button"
                   disabled={readOnly}
                   onClick={() => onChange(items.filter((_, itemIndex) => itemIndex !== index))}
-                  className="text-xs text-slate-500 underline-offset-2 hover:text-red-600 hover:underline disabled:opacity-50"
+                  className="text-xs text-muted underline-offset-2 transition hover:text-danger hover:underline disabled:opacity-50"
                 >
                   删除本项
                 </button>
@@ -411,9 +412,9 @@ export default function ResumeForm({ data, onChange, readOnly = false }: ResumeF
 
   return (
     <div className="space-y-4">
-      <section className="rounded-xl border border-slate-200 bg-white p-5">
-        <h2 className="text-sm font-semibold text-slate-900">基本信息</h2>
-        <p className="mt-0.5 text-xs text-slate-500">姓名、标题与联系方式</p>
+      <section className="jp-card p-5">
+        <h2 className="font-display text-base font-bold tracking-tight text-fg">基本信息</h2>
+        <p className="mt-0.5 text-xs text-muted">姓名、标题与联系方式</p>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <TextField
             label="姓名"
@@ -453,18 +454,18 @@ export default function ResumeForm({ data, onChange, readOnly = false }: ResumeF
         </div>
       </section>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-5">
-        <h2 className="text-sm font-semibold text-slate-900">个人简介</h2>
-        <p className="mt-0.5 text-xs text-slate-500">两三句话概括你的方向与优势</p>
+      <section className="jp-card p-5">
+        <h2 className="font-display text-base font-bold tracking-tight text-fg">个人简介</h2>
+        <p className="mt-0.5 text-xs text-muted">两三句话概括你的方向与优势</p>
         <label className="mt-3 block">
-          <span className="mb-1 block text-xs font-medium text-slate-600">简介</span>
+          <span className="jp-label">简介</span>
           <textarea
             rows={4}
             value={summary}
             placeholder="例如：5 年后端经验，专注检索与推荐系统。"
             disabled={readOnly}
             onChange={(event) => onChange({ ...data, summary: event.target.value })}
-            className={INPUT_CLASS}
+            className={TEXTAREA_CLASS}
           />
         </label>
       </section>

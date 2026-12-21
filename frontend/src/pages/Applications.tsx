@@ -23,6 +23,9 @@ import {
   type Application,
   type ApplicationPrepareResult,
 } from "../api/applications";
+import { Brand } from "../components/Brand";
+import Reveal from "../fx/Reveal";
+import TiltCard from "../fx/TiltCard";
 
 /** Board columns in workflow order, with their Chinese display labels. */
 const STATUS_COLUMNS: { status: string; label: string }[] = [
@@ -169,32 +172,48 @@ export default function Applications() {
   const isEmpty = !loading && items !== null && total === 0;
 
   return (
-    <div className="min-h-screen bg-slate-100">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
-          <div className="flex items-center gap-3">
-            <Link to="/" className="text-sm text-slate-500 hover:text-slate-900">
-              ← 返回列表
+    <div className="jp-page">
+      <header className="sticky top-3 z-40 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="jp-card jp-island flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+          <div className="flex min-w-0 items-center gap-3">
+            <Link to="/" className="shrink-0">
+              <Brand />
             </Link>
-            <span className="text-slate-300">|</span>
-            <span className="text-lg font-semibold text-slate-900">投递看板</span>
+            <span className="hidden text-muted sm:inline">|</span>
+            <span className="hidden truncate font-display text-lg font-bold tracking-tight text-fg sm:inline">
+              投递看板
+            </span>
           </div>
-          <div className="flex items-center gap-3 text-sm text-slate-600">
-            <Link
-              to="/jobs"
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-slate-700 hover:bg-slate-50"
-            >
+          <div className="flex items-center gap-2">
+            <Link to="/jobs" className="jp-navlink">
               岗位池
             </Link>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-4 px-6 py-8">
+      <main className="jp-shell max-w-7xl space-y-4 py-8 sm:py-10">
+        <section className="relative overflow-hidden pb-1">
+          <span className="jp-bg-word" aria-hidden>
+            BOARD
+          </span>
+          <Reveal>
+            <div className="relative z-10">
+              <p className="jp-eyebrow">APPLICATION BOARD</p>
+              <h1 className="mt-3 font-display text-4xl font-bold tracking-tight text-fg sm:text-5xl lg:text-6xl">
+                投递看板
+              </h1>
+              <p className="mt-3 max-w-xl text-sm text-muted sm:text-base">
+                按状态查看并管理你的投递进度。
+              </p>
+            </div>
+          </Reveal>
+        </section>
+
         {loadError ? (
           <p
             role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+            className="rounded-2xl border border-danger/30 bg-danger/10 p-3.5 text-sm font-medium text-danger"
           >
             {loadError}
           </p>
@@ -202,41 +221,58 @@ export default function Applications() {
         {actionError ? (
           <p
             role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+            className="rounded-2xl border border-danger/30 bg-danger/10 p-3.5 text-sm font-medium text-danger"
           >
             {actionError}
           </p>
         ) : null}
 
         {loading && items === null ? (
-          <p className="text-sm text-slate-500">加载中…</p>
+          <p className="text-sm text-muted">加载中…</p>
         ) : isEmpty ? (
-          <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
+          <div className="jp-empty">
             还没有投递记录，去岗位池点击“准备投递”即可加入看板。
           </div>
         ) : (
-          <div className="flex gap-4 overflow-x-auto pb-4">
-            {STATUS_COLUMNS.map((column) => {
+          <Reveal delay={120}>
+          <div className="flex snap-x gap-4 overflow-x-auto pb-4">
+            {STATUS_COLUMNS.map((column, columnIndex) => {
               const columnItems = board.filter(
                 (application) => application.status === column.status,
               );
               return (
-                <section
+                <Reveal
                   key={column.status}
-                  data-testid={`column-${column.status}`}
-                  className="flex w-72 shrink-0 flex-col rounded-xl border border-slate-200 bg-slate-50"
+                  delay={Math.min(columnIndex * 40, 240)}
+                  className="w-72 shrink-0 snap-start"
                 >
-                  <h2 className="flex items-center justify-between border-b border-slate-200 px-3 py-2 text-sm font-semibold text-slate-900">
-                    <span>{column.label}</span>
-                    <span className="rounded bg-slate-200 px-2 py-0.5 text-xs text-slate-600">
-                      {columnItems.length}
+                <section
+                  data-testid={`column-${column.status}`}
+                  className="flex h-full w-full flex-col overflow-hidden rounded-2xl border border-hairline jp-inset shadow-card backdrop-blur-xl"
+                >
+                  <div className="jp-col-rule" aria-hidden />
+                  <h2 className="border-b border-hairline px-4 py-3">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="font-display text-sm font-bold tracking-tight text-fg">
+                        {column.label}
+                      </span>
+                      <span className="jp-badge jp-badge-weak">{columnItems.length}</span>
+                    </span>
+                    <span
+                      className="mt-0.5 block font-mono text-[.6rem] font-semibold uppercase tracking-[.2em] text-faint"
+                      aria-hidden
+                    >
+                      {String(columnIndex + 1).padStart(2, "0")} {column.status.toUpperCase()}
                     </span>
                   </h2>
                   <div className="flex-1 space-y-3 p-3">
                     {columnItems.length === 0 ? (
-                      <p className="rounded-lg border border-dashed border-slate-200 px-2 py-6 text-center text-xs text-slate-400">
+                      <div
+                        className="jp-col-ghost"
+                        data-ghost={`${String(columnIndex + 1).padStart(2, "0")} ${column.status.toUpperCase()}`}
+                      >
                         暂无
-                      </p>
+                      </div>
                     ) : (
                       columnItems.map((application) => {
                         const busy = busyId === application.id;
@@ -249,16 +285,16 @@ export default function Applications() {
                           : "";
                         const jobUrl = safeJobUrl(application.job.url);
                         return (
+                          <TiltCard key={application.id} max={3}>
                           <article
-                            key={application.id}
                             data-testid={`card-${application.id}`}
-                            className="space-y-2 rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-700 shadow-sm"
+                            className="jp-card jp-card-hover space-y-2.5 p-3.5 text-sm text-fg"
                           >
                             <div>
-                              <p className="font-medium text-slate-900">
+                              <p className="font-display font-bold leading-snug text-fg">
                                 {application.job.title}
                               </p>
-                              <p className="mt-0.5 text-xs text-slate-500">
+                              <p className="mt-0.5 text-xs text-muted">
                                 {application.job.company}
                                 {application.job.city
                                   ? ` · ${application.job.city}`
@@ -266,16 +302,14 @@ export default function Applications() {
                               </p>
                             </div>
 
-                            <p className="text-xs text-slate-600">
+                            <span className="jp-badge jp-badge-good">
                               {application.score != null
                                 ? `匹配度 ${application.score}`
                                 : "暂无匹配分"}
-                            </p>
+                            </span>
 
                             <label className="block">
-                              <span className="mb-1 block text-xs text-slate-500">
-                                状态
-                              </span>
+                              <span className="jp-label">状态</span>
                               <select
                                 data-testid={`status-select-${application.id}`}
                                 aria-label={`状态：${application.job.title}`}
@@ -287,7 +321,7 @@ export default function Applications() {
                                     event.target.value,
                                   )
                                 }
-                                className="w-full rounded-md border border-slate-300 px-2 py-1 text-xs"
+                                className="jp-input py-1.5 text-xs"
                               >
                                 {STATUS_COLUMNS.map((option) => (
                                   <option key={option.status} value={option.status}>
@@ -298,9 +332,7 @@ export default function Applications() {
                             </label>
 
                             <label className="block">
-                              <span className="mb-1 block text-xs text-slate-500">
-                                备注
-                              </span>
+                              <span className="jp-label">备注</span>
                               <textarea
                                 data-testid={`notes-${application.id}`}
                                 aria-label={`备注：${application.job.title}`}
@@ -315,7 +347,7 @@ export default function Applications() {
                                     [application.id]: event.target.value,
                                   }))
                                 }
-                                className="w-full resize-y rounded-md border border-slate-300 px-2 py-1 text-xs"
+                                className="jp-textarea py-1.5 text-xs"
                               />
                             </label>
 
@@ -325,7 +357,7 @@ export default function Applications() {
                                 data-testid={`save-notes-${application.id}`}
                                 onClick={() => void handleSaveNotes(application)}
                                 disabled={busy}
-                                className="rounded-md border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                                className="jp-btn jp-btn-ghost jp-btn-sm"
                               >
                                 保存备注
                               </button>
@@ -334,7 +366,7 @@ export default function Applications() {
                                 data-testid={`prepare-${application.id}`}
                                 onClick={() => void handlePrepare(application)}
                                 disabled={busy}
-                                className="rounded-md border border-indigo-300 px-2 py-1 text-xs text-indigo-700 hover:bg-indigo-50 disabled:opacity-60"
+                                className="jp-btn jp-btn-primary jp-btn-sm"
                               >
                                 {busy ? "准备中…" : "准备投递"}
                               </button>
@@ -344,7 +376,7 @@ export default function Applications() {
                                   href={jobUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="rounded-md border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
+                                  className="jp-btn jp-btn-ghost jp-btn-sm"
                                 >
                                   打开岗位
                                 </a>
@@ -352,7 +384,7 @@ export default function Applications() {
                                 <span
                                   data-testid={`open-job-${application.id}`}
                                   aria-disabled="true"
-                                  className="rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-400"
+                                  className="jp-btn jp-btn-ghost jp-btn-sm cursor-not-allowed opacity-50"
                                 >
                                   打开岗位
                                 </span>
@@ -362,9 +394,9 @@ export default function Applications() {
                             {prepareResult ? (
                               <div
                                 data-testid={`prepare-result-${application.id}`}
-                                className="space-y-1 rounded-md border border-emerald-200 bg-emerald-50 p-2 text-xs text-emerald-900"
+                                className="space-y-1 rounded-xl border border-success/30 bg-success/10 p-2.5 text-xs text-success"
                               >
-                                <p className="font-medium">已准备投递材料。</p>
+                                <p className="font-semibold">已准备投递材料。</p>
                                 {greeting ? (
                                   <p className="whitespace-pre-wrap">
                                     招呼语：{greeting}
@@ -378,18 +410,21 @@ export default function Applications() {
                               </div>
                             ) : null}
 
-                            <p className="text-xs text-slate-400">
+                            <p className="text-xs text-muted">
                               当前状态：{statusLabel(application.status)}
                             </p>
                           </article>
+                          </TiltCard>
                         );
                       })
                     )}
                   </div>
                 </section>
+                </Reveal>
               );
             })}
           </div>
+          </Reveal>
         )}
       </main>
     </div>
