@@ -14,7 +14,10 @@ from typing import Any
 from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 from uuid import uuid4
 
+import httpx
+
 from app.crawler.adapters.base import AdapterError, BrowserContext
+from app.crawler.adapters.font_decode import build_mapping, decode_text, resolve_font_url
 from app.crawler.types import (
     Checkpoint,
     CrawlParams,
@@ -200,6 +203,7 @@ class ShixisengAdapter:
                     "SHIXISENG_RESULT_LIMIT",
                     "Shixiseng page contains too many job cards.",
                 )
+            font_mapping = await _load_font_mapping(ctx)
             jobs: list[JobCard] = []
             for element in elements:
                 title = await _first_text(ctx, _TITLE_SELECTORS, _MAX_TEXT, element)
@@ -216,20 +220,18 @@ class ShixisengAdapter:
                         "SHIXISENG_SELECTOR_MISSING",
                         "Shixiseng page is missing required job fields.",
                     )
+                city = await _first_text(ctx, _CITY_SELECTORS, _MAX_TEXT, element)
+                salary_text = await _first_text(
+                    ctx, _SALARY_SELECTORS, _MAX_TEXT, element
+                )
                 jobs.append(
                     JobCard(
                         external_id=_external_id(url),
                         url=url,
-                        title=title,
-                        company=company,
-                        city=await _first_text(
-                            ctx, _CITY_SELECTORS, _MAX_TEXT, element
-                        )
-                        or None,
-                        salary_text=await _first_text(
-                            ctx, _SALARY_SELECTORS, _MAX_TEXT, element
-                        )
-                        or None,
+                        title=decode_text(title, font_mapping) or title,
+                        company=decode_text(company, font_mapping) or company,
+                        city=decode_text(city, font_mapping) or None,
+                        salary_text=decode_text(salary_text, font_mapping) or None,
                         raw={"site": self.site_id, "page": page_num},
                     )
                 )
@@ -339,6 +341,23 @@ def _clean(value: object, limit: int) -> str:
     if value is None:
         return ""
     return " ".join(str(value).split())[:limit]
+
+
+async def _load_font_mapping(ctx: BrowserContext) -> dict[str, str]:
+    """Fetch and parse the page's obfuscation font, degrading to no-op."""
+    try:
+        css = await ctx.text("style") or ""
+        url = resolve_font_url(css, _ORIGIN)
+        if not url:
+            return {}
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
+            response = await client.get(
+                url, headers={"Referer": f"{_ORIGIN}/interns", "User-Agent": "Mozilla/5.0"}
+            )
+            response.raise_for_status()
+        return build_mapping(response.content)
+    except Exception:
+        return {}
 
 
 async def _first_text(

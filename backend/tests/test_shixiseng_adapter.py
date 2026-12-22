@@ -516,3 +516,32 @@ async def test_search_parses_current_live_shixiseng_markup():
     assert job.city == "大连"
     assert job.salary_text == "200-300/天"
     assert job.url.startswith("https://www.shixiseng.com/intern/inn_demo")
+
+
+@pytest.mark.asyncio
+async def test_search_decodes_obfuscated_font_title(monkeypatch):
+    html = """
+    <html><body>
+      <div class="intern-item">
+        <div class="f-l intern-detail__job">
+          <p><a class="title ellipsis font" href="https://www.shixiseng.com/intern/inn_font"
+                title="Python编程">&#xe939;&#xe514;&#xee9b;&#xed61;&#xf140;&#xe29d;编&#xf353;</a>
+             <span class="day font">200-300/天</span></p>
+          <p class="tip"><span class="city ellipsis">大连</span></p>
+        </div>
+        <div class="f-r intern-detail__company"><p><a class="title ellipsis">衡盈数智</a></p></div>
+      </div>
+    </body></html>
+    """
+
+    async def fake_mapping(_ctx):
+        return {"\ue939": "P", "\ue514": "y", "\uee9b": "t", "\ued61": "h",
+                "\uf140": "o", "\ue29d": "n", "\uf353": "程"}
+
+    monkeypatch.setattr("app.crawler.adapters.shixiseng._load_font_mapping", fake_mapping)
+    ctx = FakeContext(search_html=html, url="https://www.shixiseng.com/interns?keyword=Python")
+    page = await ShixisengAdapter().search(
+        ctx, CrawlParams(keywords="Python", max_pages=1), Checkpoint(page=1)
+    )
+
+    assert page.jobs[0].title == "Python编程"

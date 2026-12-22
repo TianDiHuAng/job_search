@@ -21,3 +21,4 @@ playwright==1.66.0
 # Test-only dependencies (kept here so a single file installs everything).
 pytest==9.2.0
 pytest-asyncio==1.5.0
+fonttools==4.69.1

@@ -293,8 +293,16 @@ container's uid once: `sudo chown -R 10001:10001 data` (the api runs as uid
   adapters are fixture-tested offline; real DOM changes on those sites may require
   selector updates. Missing fields degrade safely to `null`, and a broken selector
   surfaces a fixed adapter error rather than guessing.
-- **No OCR.** Scanned/image PDFs are rejected; use a text-based PDF, DOCX, MD, or
-  TXT.
+- **Live-site status (2026-12-22 probe).** Liepin's current DOM was calibrated
+  (`.jobCardPcContainer` / `.jobTitleBox` / `.companyName`) and parsed 40/40 cards.
+  Shixiseng cards/company/city parsed, and its glyph-obfuscated titles are decoded
+  from the page's WOFF font. Boss forced a security check and returned no job DOM
+  from the test VPN exit, so Boss still needs a residential IP / manual-session
+  validation before it can be called reliable.
+- **OCR is optional.** Image and scanned-PDF imports work only when the runtime has
+  `tesseract` plus the Chinese language pack (`Dockerfile.api` installs them). When
+  unavailable, extraction fails with a clear message instead of guessing; text-based
+  PDF/DOCX/MD/TXT always work.
 - **Single active crawl per `(user, site)`.** Crawls are intentionally sequential
   and rate-limited; this is a personal tool, not a bulk scraper.
 - **No auto-apply / no CAPTCHA bypass**, by design — see *Security & privacy*.
