@@ -5,6 +5,8 @@ from __future__ import annotations
 from app.crawler.adapters.detail_text import (
     clean_detail,
     extract_company_info_from_body,
+    extract_benefits_from_body,
+    extract_labeled_field,
     extract_jd_from_body,
     normalize_text,
 )
@@ -97,3 +99,66 @@ def test_clean_detail_bounds_and_drops_unsafe_values():
 def test_clean_detail_ignores_non_mapping():
     assert clean_detail(None) == {}
     assert clean_detail("not a dict") == {}
+
+
+def test_extract_labeled_company_fields_stops_at_next_field_label():
+    body = (
+        "行业：互联网服务规模：500-999人"
+        "融资阶段：B轮公司介绍：专注企业服务。"
+    )
+    stop_labels = ("规模", "融资阶段", "公司介绍")
+
+    assert extract_labeled_field(body, ("行业",), stop_labels) == "互联网服务"
+    assert (
+        extract_labeled_field(body, ("规模",), ("融资阶段", "公司介绍"))
+        == "500-999人"
+    )
+    assert (
+        extract_labeled_field(body, ("融资阶段",), ("公司介绍",))
+        == "B轮"
+    )
+
+
+def test_extract_labeled_field_returns_none_when_label_is_missing():
+    assert extract_labeled_field("公司介绍：示例公司", ("行业",), ("规模",)) is None
+
+
+def test_extract_labeled_field_does_not_stop_on_label_text_in_field_value():
+    body = "行业：互联网行业服务；公司业务包含公司规模测算工具。规模：100-499人"
+
+    assert (
+        extract_labeled_field(body, ("行业",), ("规模：",))
+        == "互联网行业服务；公司业务包含公司规模测算工具。"
+    )
+
+
+def test_extract_benefits_splits_chinese_comma_pipe_and_newlines():
+    body = "福利：五险一金、带薪年假，弹性工作|餐补\n年度体检"
+
+    assert extract_benefits_from_body(body) == [
+        "五险一金",
+        "带薪年假",
+        "弹性工作",
+        "餐补",
+        "年度体检",
+    ]
+
+
+def test_extract_benefits_drops_empty_entries_and_deduplicates():
+    body = "福利：五险一金、、弹性工作|五险一金\n |带薪年假"
+
+    assert extract_benefits_from_body(body) == ["五险一金", "弹性工作", "带薪年假"]
+
+
+def test_extract_benefits_is_limited_to_twenty_items():
+    body = "福利：" + "、".join(f"福利{i}" for i in range(25))
+
+    assert extract_benefits_from_body(body) == [f"福利{i}" for i in range(20)]
+
+
+def test_extract_benefits_limits_each_item_length():
+    body = "福利：" + "x" * 2100 + "、弹性工作"
+
+    benefits = extract_benefits_from_body(body)
+
+    assert benefits == ["x" * 2000, "弹性工作"]
