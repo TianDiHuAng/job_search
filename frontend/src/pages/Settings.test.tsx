@@ -9,6 +9,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import Settings from "./Settings";
+import { NOTIFICATION_PREFS_STORAGE_KEY } from "../notifications/prefs";
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
@@ -146,4 +147,64 @@ test("测试连接 posts the current config and shows the result message", async
     model: "deepseek-chat",
   });
   expect(container.textContent).toContain("连接成功");
+});
+
+function storedPrefs(): Record<string, unknown> | null {
+  const raw = localStorage.getItem(NOTIFICATION_PREFS_STORAGE_KEY);
+  return raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
+}
+
+test("toggling 跟进提醒 persists to localStorage immediately", async () => {
+  mocks.get.mockResolvedValue({ data: LOADED });
+  await renderSettings();
+
+  const followups = container.querySelector<HTMLInputElement>(
+    '[data-testid="pref-followups"]',
+  );
+  expect(followups).not.toBeNull();
+  expect(followups!.checked).toBe(true);
+
+  await act(async () => {
+    followups!.click();
+    await Promise.resolve();
+  });
+
+  const saved = storedPrefs();
+  expect(saved?.followups).toBe(false);
+  expect(saved?.sessions).toBe(true);
+  expect(saved?.tasks).toBe(true);
+});
+
+test("enabling quiet hours and editing times persists to localStorage", async () => {
+  mocks.get.mockResolvedValue({ data: LOADED });
+  await renderSettings();
+
+  const quiet = container.querySelector<HTMLInputElement>('[data-testid="pref-quiet"]');
+  const start = container.querySelector<HTMLInputElement>('[data-testid="quiet-start"]');
+  const end = container.querySelector<HTMLInputElement>('[data-testid="quiet-end"]');
+  expect(quiet).not.toBeNull();
+  expect(start).not.toBeNull();
+  expect(end).not.toBeNull();
+
+  // Time inputs stay disabled until quiet hours are enabled.
+  expect(start!.disabled).toBe(true);
+  expect(end!.disabled).toBe(true);
+
+  await act(async () => {
+    quiet!.click();
+    await Promise.resolve();
+  });
+  expect(start!.disabled).toBe(false);
+  expect(end!.disabled).toBe(false);
+
+  await act(async () => {
+    setNativeValue(start!, "23:30");
+    setNativeValue(end!, "07:15");
+    await Promise.resolve();
+  });
+
+  const saved = storedPrefs();
+  expect(saved?.quietHoursEnabled).toBe(true);
+  expect(saved?.quietStart).toBe("23:30");
+  expect(saved?.quietEnd).toBe("07:15");
 });

@@ -10,6 +10,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import NotificationBell, { SEEN_STORAGE_KEY } from "./NotificationBell";
+import { NOTIFICATION_PREFS_STORAGE_KEY } from "../notifications/prefs";
 
 const mocks = vi.hoisted(() => ({ get: vi.fn() }));
 
@@ -148,5 +149,45 @@ describe("NotificationBell", () => {
 
     fireEvent.click(bellButton());
     expect(screen.getByText("暂无通知")).toBeTruthy();
+  });
+
+  it("excludes disabled follow-up items from the badge and list", async () => {
+    localStorage.setItem(
+      NOTIFICATION_PREFS_STORAGE_KEY,
+      JSON.stringify({ followups: false }),
+    );
+    serve();
+    renderBell();
+
+    await waitFor(() => expect(bellButton().getAttribute("aria-label")).toBe("通知（2）"));
+    expect(screen.getByTestId("notification-badge").textContent).toBe("2");
+
+    fireEvent.click(bellButton());
+    expect(screen.getByText("Boss 直聘需要登录")).toBeTruthy();
+    expect(screen.getByText("爬取任务失败")).toBeTruthy();
+    expect(screen.queryByText("Python Engineer需要跟进")).toBeNull();
+  });
+
+  it("suppresses the badge during quiet hours but still lists items", async () => {
+    localStorage.setItem(
+      NOTIFICATION_PREFS_STORAGE_KEY,
+      JSON.stringify({
+        quietHoursEnabled: true,
+        quietStart: "00:00",
+        quietEnd: "23:59",
+      }),
+    );
+    serve();
+    renderBell();
+
+    fireEvent.click(bellButton());
+    await waitFor(() => expect(screen.getByText("Boss 直聘需要登录")).toBeTruthy());
+
+    // Badge is suppressed while items remain available in the dropdown.
+    expect(bellButton().getAttribute("aria-label")).toBe("通知");
+    expect(screen.queryByTestId("notification-badge")).toBeNull();
+    expect(screen.getByText("爬取任务失败")).toBeTruthy();
+    expect(screen.getByText("Python Engineer需要跟进")).toBeTruthy();
+    expect(screen.getByText("免打扰中")).toBeTruthy();
   });
 });

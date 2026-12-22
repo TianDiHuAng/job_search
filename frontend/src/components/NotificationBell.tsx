@@ -27,6 +27,13 @@ import {
   type SiteSession,
 } from "../api/crawler";
 import Icon, { type IconName } from "../ui/Icon";
+import {
+  isQuietHours,
+  isTypeEnabled,
+  readNotificationPrefs,
+  type NotificationPrefs,
+  type NotificationType,
+} from "../notifications/prefs";
 
 /** localStorage key holding the JSON array of already-seen notification keys. */
 export const SEEN_STORAGE_KEY = "jobpilot.notifications.seen";
@@ -42,6 +49,8 @@ const ACTIONABLE_SESSION_STATUSES: ReadonlySet<SessionStatus> =
 interface NotificationItem {
   /** Stable identity used for read/unread persistence. */
   key: string;
+  /** Category used to honour the user's per-type preferences. */
+  type: NotificationType;
   title: string;
   hint: string;
   /** In-app destination opened when the row is activated. */
@@ -124,6 +133,7 @@ function buildNotifications(
     if (!ACTIONABLE_SESSION_STATUSES.has(session.status)) continue;
     items.push({
       key: `session:${session.site}`,
+      type: "session",
       title: `${siteLabel(session.site)}需要登录`,
       hint: sessionHint(session.status),
       link: "/jobs",
@@ -139,6 +149,7 @@ function buildNotifications(
           : `${siteLabel(task.site)} · 任务 #${task.id}`;
       items.push({
         key: `task:${task.id}:failed`,
+        type: "task",
         title: "爬取任务失败",
         hint: detail,
         link: "/jobs",
@@ -148,6 +159,7 @@ function buildNotifications(
       const saved = toNumber(task.stats?.jobs_saved);
       items.push({
         key: `task:${task.id}:completed`,
+        type: "task",
         title: `爬取任务已完成（保存 ${saved} 个岗位）`,
         hint: `${siteLabel(task.site)} · 任务 #${task.id}`,
         link: "/jobs",
@@ -164,6 +176,7 @@ function buildNotifications(
     const company = application.job?.company;
     items.push({
       key: `followup:${application.id}`,
+      type: "followup",
       title: `${title}需要跟进`,
       hint: company ? `${company} · 跟进时间已到` : "跟进时间已到",
       link: "/applications",
@@ -177,6 +190,7 @@ function buildNotifications(
 export default function NotificationBell() {
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [seen, setSeen] = useState<Set<string>>(() => readSeenKeys());
+  const [prefs, setPrefs] = useState<NotificationPrefs>(() => readNotificationPrefs());
   const [open, setOpen] = useState(false);
 
   const wrapperRef = useRef<HTMLDivElement | null>(null);
@@ -184,6 +198,10 @@ export default function NotificationBell() {
   const mountedRef = useRef(true);
 
   const refresh = useCallback(async () => {
+    // Re-read each poll so changes made on the Settings page (or another tab)
+    // take effect without a reload.
+    const currentPrefs = readNotificationPrefs();
+    if (mountedRef.current) setPrefs(currentPrefs);
     const [sessions, tasks, applications] = await Promise.all([
       safeLoad<SiteSession[]>(() => listSiteSessions(), []),
       safeLoad<CrawlTask[]>(() => listCrawlTasks(), []),
@@ -238,17 +256,22 @@ export default function NotificationBell() {
     };
   }, [open]);
 
-  const unreadCount = items.reduce(
+  // Honour per-type preferences: disabled categories never count or list.
+  const visibleItems = items.filter((item) => isTypeEnabled(prefs, item.type));
+  // Quiet hours silence the badge but keep the list available when opened.
+  const quiet = isQuietHours(prefs);
+  const unreadCount = visibleItems.reduce(
     (count, item) => (seen.has(item.key) ? count : count + 1),
     0,
   );
   const badgeText = unreadCount > 99 ? "99+" : String(unreadCount);
+  const showBadge = unreadCount > 0 && !quiet;
 
   /** Acknowledge every currently-known key, which clears the badge. */
   function markAllRead() {
     setSeen((previous) => {
       const next = new Set(previous);
-      for (const item of items) next.add(item.key);
+      for (const item of visibleItems) next.add(item.key);
       persistSeenKeys(next);
       return next;
     });
@@ -260,14 +283,14 @@ export default function NotificationBell() {
         ref={buttonRef}
         type="button"
         data-testid="notification-bell"
-        aria-label={`通知（${unreadCount}）`}
+        aria-label={quiet ? "通知" : `通知（${unreadCount}）`}
         aria-expanded={open}
         aria-haspopup="menu"
         onClick={() => setOpen((value) => !value)}
         className="jp-btn jp-btn-ghost jp-btn-sm relative"
       >
         <Icon name="bell" size={16} />
-        {unreadCount > 0 ? (
+        {showBadge ? (
           <span
             data-testid="notification-badge"
             className="absolute -right-1 -top-1 grid h-4 min-w-[1rem] place-items-center rounded-full px-1 text-[10px] font-bold leading-none"
@@ -285,15 +308,26 @@ export default function NotificationBell() {
           className="jp-card absolute right-0 z-50 mt-2 w-[320px] max-w-[92vw] overflow-hidden p-2"
         >
           <div className="flex items-center justify-between px-2 py-1.5">
-            <span className="font-display text-sm font-bold tracking-tight text-fg">通知</span>
-            <span className="text-xs text-muted">{items.length} 条</span>
+            <span className="flex items-center gap-2">
+              <span className="font-display text-sm font-bold tracking-tight text-fg">通知</span>
+              {quiet ? (
+                <span
+                  data-testid="quiet-hours-hint"
+                  className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
+                  style={{ background: "var(--chip-bg)", color: "rgb(var(--c-muted))" }}
+                >
+                  免打扰中
+                </span>
+              ) : null}
+            </span>
+            <span className="text-xs text-muted">{visibleItems.length} 条</span>
           </div>
 
-          {items.length === 0 ? (
+          {visibleItems.length === 0 ? (
             <p className="px-2 py-6 text-center text-sm text-muted">暂无通知</p>
           ) : (
             <ul role="none" className="max-h-80 space-y-1 overflow-y-auto">
-              {items.map((item) => (
+              {visibleItems.map((item) => (
                 <li key={item.key} role="none">
                   <Link
                     to={item.link}
@@ -331,7 +365,7 @@ export default function NotificationBell() {
             <button
               type="button"
               onClick={markAllRead}
-              disabled={items.length === 0 || unreadCount === 0}
+              disabled={visibleItems.length === 0 || unreadCount === 0}
               className="jp-btn jp-btn-ghost jp-btn-sm w-full"
             >
               全部标记为已读

@@ -6,6 +6,11 @@ import ThemePicker from "../theme/ThemePicker";
 import { Brand } from "../components/Brand";
 import NotificationBell from "../components/NotificationBell";
 import Reveal from "../fx/Reveal";
+import {
+  readNotificationPrefs,
+  writeNotificationPrefs,
+  type NotificationPrefs,
+} from "../notifications/prefs";
 
 /** Shape of `GET/PUT /api/settings/llm` (key is only ever returned masked). */
 interface LlmConfig {
@@ -26,6 +31,132 @@ interface LlmConfigPayload {
   base_url: string;
   model: string;
   api_key?: string;
+}
+
+/** One labelled on/off switch used by the notification section. */
+function PrefToggle({
+  label,
+  checked,
+  testId,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  testId: string;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="flex items-center justify-between gap-3 py-1.5">
+      <span className="text-sm font-semibold text-fg">{label}</span>
+      <span className="relative inline-flex shrink-0 items-center">
+        <input
+          type="checkbox"
+          role="switch"
+          data-testid={testId}
+          checked={checked}
+          onChange={(event) => onChange(event.target.checked)}
+          className="peer sr-only"
+        />
+        <span
+          aria-hidden
+          className="h-6 w-11 rounded-full transition"
+          style={{
+            background: checked ? "rgb(var(--c-primary))" : "var(--seg-bg)",
+            border: "1px solid var(--border-strong)",
+          }}
+        />
+        <span
+          aria-hidden
+          className="pointer-events-none absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition"
+          style={{ transform: checked ? "translateX(1.25rem)" : "none" }}
+        />
+      </span>
+    </label>
+  );
+}
+
+/** Notification-type and quiet-hours preferences, persisted on every change. */
+function NotificationSettings() {
+  const [prefs, setPrefs] = useState<NotificationPrefs>(() => readNotificationPrefs());
+
+  function update<K extends keyof NotificationPrefs>(
+    key: K,
+    value: NotificationPrefs[K],
+  ): void {
+    setPrefs((previous) => {
+      const next = { ...previous, [key]: value } as NotificationPrefs;
+      writeNotificationPrefs(next);
+      return next;
+    });
+  }
+
+  return (
+    <section className="jp-card p-5 sm:p-6" aria-labelledby="notification-settings-title">
+      <h2 id="notification-settings-title" className="jp-section-title">
+        通知设置
+      </h2>
+      <p className="jp-muted mt-1.5">
+        选择需要接收的提醒，并可设置免打扰时段。更改会立即保存。
+      </p>
+      <div className="mt-4 space-y-1">
+        <PrefToggle
+          label="站点会话提醒"
+          testId="pref-sessions"
+          checked={prefs.sessions}
+          onChange={(value) => update("sessions", value)}
+        />
+        <PrefToggle
+          label="任务提醒"
+          testId="pref-tasks"
+          checked={prefs.tasks}
+          onChange={(value) => update("tasks", value)}
+        />
+        <PrefToggle
+          label="跟进提醒"
+          testId="pref-followups"
+          checked={prefs.followups}
+          onChange={(value) => update("followups", value)}
+        />
+
+        <div className="jp-divider" />
+
+        <PrefToggle
+          label="免打扰"
+          testId="pref-quiet"
+          checked={prefs.quietHoursEnabled}
+          onChange={(value) => update("quietHoursEnabled", value)}
+        />
+        <div className="grid grid-cols-2 gap-3 pt-1">
+          <label className="block">
+            <span className="jp-label">开始时间</span>
+            <input
+              type="time"
+              data-testid="quiet-start"
+              value={prefs.quietStart}
+              disabled={!prefs.quietHoursEnabled}
+              onChange={(event) => {
+                if (event.target.value) update("quietStart", event.target.value);
+              }}
+              className="jp-input"
+            />
+          </label>
+          <label className="block">
+            <span className="jp-label">结束时间</span>
+            <input
+              type="time"
+              data-testid="quiet-end"
+              value={prefs.quietEnd}
+              disabled={!prefs.quietHoursEnabled}
+              onChange={(event) => {
+                if (event.target.value) update("quietEnd", event.target.value);
+              }}
+              className="jp-input"
+            />
+          </label>
+        </div>
+      </div>
+    </section>
+  );
 }
 
 export default function Settings() {
@@ -255,6 +386,9 @@ export default function Settings() {
         </Reveal>
         <Reveal delay={120}>
           <ThemePicker />
+        </Reveal>
+        <Reveal delay={120}>
+          <NotificationSettings />
         </Reveal>
       </main>
     </div>
