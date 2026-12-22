@@ -223,16 +223,25 @@ def extract_benefits_from_body(body: object) -> list[str]:
     span = _extract_labeled_span(body, BENEFITS_LABELS, STRUCTURED_FIELD_STOP_LABELS)
     if span is None:
         return []
+    return normalize_benefits(span)
+
+
+def normalize_benefits(value: object) -> list[str]:
+    """Normalize selector-provided benefits to bounded, unique plain strings."""
+    if value is None:
+        return []
     benefits: list[str] = []
     seen: set[str] = set()
-    for item in re.split(r"[、，|\r\n]+", span):
-        value = normalize_text(item.lstrip(_LEADING_PUNCTUATION))
-        bounded = _bound(value, DEFAULT_DETAIL_CHARS)
-        if bounded and bounded not in seen:
-            seen.add(bounded)
-            benefits.append(bounded)
-            if len(benefits) >= _MAX_DETAIL_ITEMS:
-                break
+    values = value if isinstance(value, (list, tuple)) else (value,)
+    for source in values:
+        for item in re.split(r"[、，|\r\n]+", str(source)):
+            normalized = normalize_text(item.lstrip(_LEADING_PUNCTUATION))
+            bounded = _bound(normalized, DEFAULT_DETAIL_CHARS)
+            if bounded and bounded not in seen:
+                seen.add(bounded)
+                benefits.append(bounded)
+                if len(benefits) >= _MAX_DETAIL_ITEMS:
+                    return benefits
     return benefits
 
 

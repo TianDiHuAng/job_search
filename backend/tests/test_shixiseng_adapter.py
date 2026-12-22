@@ -72,6 +72,7 @@ class FakeContext:
         self.detail_html = detail_html
         self.current_url = url
         self.visited: list[str] = []
+        self.body_reads = 0
         # Fallback scalar values used by login-marker/state tests.
         self.detail: dict[str, str] = {}
         self._doc = self._parse(search_html)
@@ -98,6 +99,8 @@ class FakeContext:
         return self._doc.xpath(_selector_to_xpath(selector))
 
     async def text(self, selector: str, within=None) -> str | None:
+        if selector == "body":
+            self.body_reads += 1
         root = within if within is not None else self._doc
         nodes = root.xpath(_selector_to_xpath(selector))
         texts = [" ".join(node.text_content().split()) for node in nodes]
@@ -578,9 +581,85 @@ async def test_detail_body_labels_yield_jd_company_info_and_detail_dict():
     assert detail.raw["detail"]["contact_name"] == "张先生"
     assert detail.raw["detail"]["contact_title"] == "HR"
     assert detail.raw["detail"]["address"] == "北京·海淀区"
-    assert detail.raw["detail"]["benefits"] == "实习证明 弹性工作"
+    assert detail.raw["detail"]["benefits"] == ["实习证明 弹性工作"]
     assert detail.raw["detail"]["company_industry"] == "互联网"
 
     record = adapter.normalize(card, detail)
     assert record.raw["detail"]["contact_name"] == "张先生"
     assert record.raw["site"] == "shixiseng"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "existing_sections",
+    ["", '<div class="intern-description">JD</div><div class="company-info">公司介绍</div>'],
+)
+async def test_detail_body_labels_fill_company_fields_and_benefits_once(
+    existing_sections,
+):
+    ctx = FakeContext(
+        detail_html="""<html><body>""" + existing_sections + """
+        行业：互联网 公司规模：100-499人 融资阶段：A轮 福利：五险一金、弹性工作
+        </body></html>"""
+    )
+    card = JobCard(
+        url="https://www.shixiseng.com/intern/inn_BODY2", title="实习生", company="公司"
+    )
+
+    detail = await ShixisengAdapter().fetch_detail(ctx, card)
+
+    assert detail.raw["detail"] == {
+        "benefits": ["五险一金", "弹性工作"],
+        "company_industry": "互联网",
+        "company_scale": "100-499人",
+        "company_stage": "A轮",
+    }
+    assert ctx.body_reads == 1
+    assert ShixisengAdapter().normalize(card, detail).raw["detail"] == detail.raw["detail"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "existing_sections",
+    ["", '<div class="intern-description">JD</div><div class="company-info">公司介绍</div>'],
+)
+async def test_detail_selector_fields_win_over_conflicting_body_values(
+    existing_sections,
+):
+    ctx = FakeContext(
+        detail_html="""<html><body>""" + existing_sections + """
+        <div class="intern-benefits">实习证明，带薪年假</div>
+        <div class="company-industry">教育</div>
+        <div class="company-scale">500-999人</div>
+        <div class="company-stage">天使轮</div>
+        行业：互联网 公司规模：100-499人 融资阶段：A轮 福利：弹性工作
+        </body></html>"""
+    )
+    card = JobCard(
+        url="https://www.shixiseng.com/intern/inn_BODY3", title="实习生", company="公司"
+    )
+
+    detail = await ShixisengAdapter().fetch_detail(ctx, card)
+
+    assert detail.raw["detail"] == {
+        "benefits": ["实习证明", "带薪年假"],
+        "company_industry": "教育",
+        "company_scale": "500-999人",
+        "company_stage": "天使轮",
+    }
+    assert ctx.body_reads == (0 if existing_sections else 1)
+    assert ShixisengAdapter().normalize(card, detail).raw["detail"] == detail.raw["detail"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", ["", "普通正文", "行业：公司规模：融资阶段：福利："])
+async def test_detail_missing_company_fields_degrades_without_error(body):
+    ctx = FakeContext(detail_html=f"<html><body><p>{body}</p></body></html>")
+    card = JobCard(
+        url="https://www.shixiseng.com/intern/inn_BODY4", title="实习生", company="公司"
+    )
+
+    detail = await ShixisengAdapter().fetch_detail(ctx, card)
+
+    assert "detail" not in detail.raw
+    assert ctx.body_reads == 1

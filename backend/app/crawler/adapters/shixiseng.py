@@ -18,10 +18,17 @@ import httpx
 
 from app.crawler.adapters.base import AdapterError, BrowserContext
 from app.crawler.adapters.detail_text import (
+    INDUSTRY_LABELS,
+    SCALE_LABELS,
+    STAGE_LABELS,
+    STRUCTURED_FIELD_STOP_LABELS,
     clean_detail,
     collect_detail,
+    extract_benefits_from_body,
     extract_company_info_from_body,
     extract_jd_from_body,
+    extract_labeled_field,
+    normalize_benefits,
 )
 from app.crawler.adapters.font_decode import build_mapping, decode_text, resolve_font_url
 from app.crawler.types import (
@@ -319,13 +326,42 @@ class ShixisengAdapter:
             company_info = await _first_text(
                 ctx, _COMPANY_INFO_SELECTORS, _MAX_RAW_TEXT
             )
-            if not jd or not company_info:
+            detail = await collect_detail(ctx, _DETAIL_SELECTORS, _MAX_RAW_TEXT)
+            if "benefits" in detail:
+                detail["benefits"] = normalize_benefits(detail["benefits"])
+            if (
+                not jd
+                or not company_info
+                or any(
+                    field not in detail
+                    for field in (
+                        "benefits",
+                        "company_industry",
+                        "company_scale",
+                        "company_stage",
+                    )
+                )
+            ):
                 body = await ctx.text("body") or ""
                 if not jd:
                     jd = extract_jd_from_body(body, _MAX_JD)
                 if not company_info:
                     company_info = extract_company_info_from_body(body, _MAX_RAW_TEXT)
-            detail = await collect_detail(ctx, _DETAIL_SELECTORS, _MAX_RAW_TEXT)
+                if "benefits" not in detail:
+                    benefits = extract_benefits_from_body(body)
+                    if benefits:
+                        detail["benefits"] = benefits
+                for field, labels in (
+                    ("company_industry", INDUSTRY_LABELS),
+                    ("company_scale", SCALE_LABELS),
+                    ("company_stage", STAGE_LABELS),
+                ):
+                    if field not in detail:
+                        value = extract_labeled_field(
+                            body, labels, STRUCTURED_FIELD_STOP_LABELS, _MAX_RAW_TEXT
+                        )
+                        if value:
+                            detail[field] = value
             raw: dict[str, Any] = {}
             if company_info:
                 raw["company_info"] = company_info
