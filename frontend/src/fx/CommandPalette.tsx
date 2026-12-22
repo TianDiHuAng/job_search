@@ -7,6 +7,7 @@ import { THEMES } from "../theme/theme";
 import Icon, { type IconName } from "../ui/Icon";
 import { SHORTCUT_HELP_EVENT } from "../ui/KeyboardShortcuts";
 import { useToast } from "../ui/Toast";
+import { useFocusTrap } from "../ui/useFocusTrap";
 
 interface Command {
   id: string;
@@ -27,6 +28,8 @@ export default function CommandPalette() {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+
+  useFocusTrap(dialogRef, open);
 
   const commands = useMemo<Command[]>(() => {
     const go = (path: string) => () => {
@@ -121,7 +124,6 @@ export default function CommandPalette() {
     if (open) {
       setQuery("");
       setActive(0);
-      window.setTimeout(() => inputRef.current?.focus(), 20);
     } else {
       triggerRef.current?.focus();
     }
@@ -157,25 +159,8 @@ export default function CommandPalette() {
             role="dialog"
             aria-modal="true"
             aria-label="命令面板"
+            tabIndex={-1}
             className="jp-card w-full max-w-lg overflow-hidden p-0 shadow-lift animate-rise"
-            onKeyDown={(event) => {
-              if (event.key !== "Tab") return;
-              const node = dialogRef.current;
-              if (!node) return;
-              const focusable = Array.from(
-                node.querySelectorAll<HTMLElement>('input, button, [tabindex]:not([tabindex="-1"])'),
-              ).filter((element) => !element.hasAttribute("disabled"));
-              if (focusable.length === 0) return;
-              const first = focusable[0];
-              const last = focusable[focusable.length - 1];
-              if (!event.shiftKey && document.activeElement === last) {
-                event.preventDefault();
-                first.focus();
-              } else if (event.shiftKey && document.activeElement === first) {
-                event.preventDefault();
-                last.focus();
-              }
-            }}
           >
             <div className="flex items-center gap-2 border-b px-4 py-3" style={{ borderColor: "var(--border)" }}>
               <span className="font-mono text-xs" style={{ color: "rgb(var(--c-primary))" }}>

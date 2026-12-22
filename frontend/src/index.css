@@ -571,6 +571,36 @@
 [data-theme="chrome"] .jp-scanlines { opacity: .38; }
 [data-theme="crt"] .jp-scanlines { opacity: .26; }
 
+/* Keyboard-only "skip to content" link: hidden until it receives focus. */
+.jp-skip-link {
+  position: fixed;
+  top: .75rem;
+  left: .75rem;
+  z-index: 100;
+  transform: translateY(-200%);
+  opacity: 0;
+  pointer-events: none;
+  padding: .625rem 1rem;
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--card-bg);
+  color: rgb(var(--c-fg));
+  font-size: .875rem;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: var(--shadow-lift);
+  backdrop-filter: blur(var(--card-blur));
+  transition: transform .18s ease, opacity .18s ease;
+}
+.jp-skip-link:focus,
+.jp-skip-link:focus-visible {
+  transform: translateY(0);
+  opacity: 1;
+  pointer-events: auto;
+  outline: 2px solid rgb(var(--c-primary));
+  outline-offset: 2px;
+}
+
 .jp-skeleton {
   position: relative;
   min-height: 1rem;

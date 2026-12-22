@@ -22,6 +22,7 @@ import ThemeSwitcher from "./theme/ThemeSwitcher";
 import { ToastProvider } from "./ui/Toast";
 import MobileTabBar from "./ui/MobileTabBar";
 import KeyboardShortcuts from "./ui/KeyboardShortcuts";
+import SkipLink from "./ui/SkipLink";
 import "./index.css";
 
 const root = document.getElementById("root");
@@ -32,6 +33,7 @@ if (!root) {
 ReactDOM.createRoot(root).render(
   <React.StrictMode>
     <ThemeProvider>
+      <SkipLink />
       <ToastProvider>
         <BrowserRouter>
           <AuthProvider>

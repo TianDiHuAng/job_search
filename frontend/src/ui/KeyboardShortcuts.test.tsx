@@ -66,4 +66,24 @@ describe("KeyboardShortcuts", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     input.remove();
   });
+
+  it("traps focus in the sheet and restores focus when closed", () => {
+    renderShortcuts();
+    const trigger = document.createElement("button");
+    trigger.textContent = "previous";
+    document.body.appendChild(trigger);
+    trigger.focus();
+
+    fireEvent.keyDown(window, { key: "?" });
+    const dialog = screen.getByRole("dialog", { name: "键盘快捷键" });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    trigger.remove();
+  });
 });

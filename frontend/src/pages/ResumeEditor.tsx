@@ -277,7 +277,7 @@ export default function ResumeEditor() {
         </Reveal>
       </section>
 
-      <main className="jp-shell grid max-w-6xl gap-4 py-10 sm:gap-6 sm:py-14 lg:grid-cols-3">
+      <main id="main-content" tabIndex={-1} className="jp-shell grid max-w-6xl gap-4 py-10 sm:gap-6 sm:py-14 lg:grid-cols-3">
         <Reveal delay={80} className="lg:col-span-2">
           {status === "conflict" ? (
             <div

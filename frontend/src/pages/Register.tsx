@@ -132,7 +132,11 @@ export default function Register() {
           <span className="jp-chip">求职工作台</span>
         </header>
 
-        <div className="grid flex-1 items-center gap-10 py-10 lg:grid-cols-[1.12fr_0.88fr] lg:gap-14">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="grid flex-1 items-center gap-10 py-10 lg:grid-cols-[1.12fr_0.88fr] lg:gap-14"
+        >
           <section>
             <Reveal>
               <p className="jp-eyebrow">START YOUR SEARCH</p>
@@ -180,7 +184,11 @@ export default function Register() {
                     <p className="mt-1.5 text-sm" style={{ color: "rgb(var(--c-muted))" }}>
                       创建账号，开始打造你的简历。
                     </p>
-                    <form className="mt-7 space-y-4" onSubmit={handleSubmit}>
+                    <form
+                      className="mt-7 space-y-4"
+                      onSubmit={handleSubmit}
+                      aria-describedby={error ? "register-error" : undefined}
+                    >
                       <label className="block">
                         <span className="jp-label">邮箱</span>
                         <input
@@ -191,6 +199,7 @@ export default function Register() {
                           onChange={(event) => setEmail(event.target.value)}
                           className="jp-input"
                           placeholder="you@example.com"
+                          aria-invalid={error ? true : undefined}
                         />
                       </label>
                       <label className="block">
@@ -203,9 +212,10 @@ export default function Register() {
                           onChange={(event) => setPassword(event.target.value)}
                           className="jp-input"
                           placeholder="设置密码（最多 72 字节）"
+                          aria-invalid={error ? true : undefined}
                         />
                       </label>
-                      {error ? <p className="text-sm" style={{ color: "rgb(var(--c-danger))" }}>{error}</p> : null}
+                      {error ? <p id="register-error" className="text-sm" style={{ color: "rgb(var(--c-danger))" }}>{error}</p> : null}
                       <button
                         type="submit"
                         disabled={submitting}
@@ -233,7 +243,7 @@ export default function Register() {
               </div>
             </div>
           </Reveal>
-        </div>
+        </main>
 
         <footer
           className="flex items-center justify-between border-t pt-4 text-[11px]"

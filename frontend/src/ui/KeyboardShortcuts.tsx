@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import Icon from "./Icon";
+import { useFocusTrap } from "./useFocusTrap";
 
 export const SHORTCUT_HELP_EVENT = "jobpilot:shortcut-help";
 
@@ -35,7 +36,9 @@ export default function KeyboardShortcuts() {
   const [open, setOpen] = useState(false);
   const pending = useRef("");
   const timer = useRef<number | undefined>(undefined);
-  const closeRef = useRef<HTMLButtonElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useFocusTrap(dialogRef, open);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -76,12 +79,6 @@ export default function KeyboardShortcuts() {
     };
   }, [navigate, open]);
 
-  useEffect(() => {
-    if (open) {
-      window.setTimeout(() => closeRef.current?.focus(), 20);
-    }
-  }, [open]);
-
   if (!open) return null;
 
   return (
@@ -93,15 +90,16 @@ export default function KeyboardShortcuts() {
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="键盘快捷键"
+        tabIndex={-1}
         className="jp-card w-full max-w-md p-5 shadow-lift animate-rise"
       >
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-display text-lg font-bold">键盘快捷键</h2>
           <button
-            ref={closeRef}
             type="button"
             aria-label="关闭键盘快捷键"
             onClick={() => setOpen(false)}

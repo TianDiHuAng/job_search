@@ -92,7 +92,11 @@ export default function Login() {
           <span className="jp-chip">求职工作台 · v0.8</span>
         </header>
 
-        <div className="grid min-w-0 flex-1 items-center gap-10 py-10 lg:grid-cols-[1.12fr_0.88fr] lg:gap-14">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="grid min-w-0 flex-1 items-center gap-10 py-10 lg:grid-cols-[1.12fr_0.88fr] lg:gap-14"
+        >
           <section className="min-w-0">
             <Reveal>
               <p className="jp-eyebrow">JOB SEARCH WORKSPACE</p>
@@ -132,7 +136,11 @@ export default function Login() {
                     <p className="mt-1.5 text-sm" style={{ color: "rgb(var(--c-muted))" }}>
                       登录后即可管理你的简历。
                     </p>
-                    <form className="mt-7 space-y-4" onSubmit={handleSubmit}>
+                    <form
+                      className="mt-7 space-y-4"
+                      onSubmit={handleSubmit}
+                      aria-describedby={error ? "login-error" : undefined}
+                    >
                       <label className="block">
                         <span className="jp-label">邮箱</span>
                         <input
@@ -143,6 +151,7 @@ export default function Login() {
                           onChange={(event) => setEmail(event.target.value)}
                           className="jp-input"
                           placeholder="you@example.com"
+                          aria-invalid={error ? true : undefined}
                         />
                       </label>
                       <label className="block">
@@ -155,9 +164,10 @@ export default function Login() {
                           onChange={(event) => setPassword(event.target.value)}
                           className="jp-input"
                           placeholder="请输入密码"
+                          aria-invalid={error ? true : undefined}
                         />
                       </label>
-                      {error ? <p className="text-sm" style={{ color: "rgb(var(--c-danger))" }}>{error}</p> : null}
+                      {error ? <p id="login-error" className="text-sm" style={{ color: "rgb(var(--c-danger))" }}>{error}</p> : null}
                       <button type="submit" disabled={submitting} className="jp-btn jp-btn-primary w-full">
                         {submitting ? "登录中…" : "登录"}
                       </button>
@@ -177,7 +187,7 @@ export default function Login() {
               </div>
             </div>
           </Reveal>
-        </div>
+        </main>
 
         <footer className="flex items-center justify-between border-t pt-4 text-[11px]" style={{ borderColor: "var(--border)", color: "rgb(var(--c-faint))" }}>
           <span>JobPilot · 自托管求职工作台</span>

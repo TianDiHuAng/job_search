@@ -373,7 +373,7 @@ export default function Applications() {
         </div>
       </header>
 
-      <main className="jp-shell max-w-7xl space-y-6 py-10 sm:space-y-8 sm:py-14">
+      <main id="main-content" tabIndex={-1} className="jp-shell max-w-7xl space-y-6 py-10 sm:space-y-8 sm:py-14">
         <section className="relative overflow-hidden">
           <span className="jp-bg-word" aria-hidden>
             BOARD
