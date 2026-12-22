@@ -13,6 +13,7 @@ give a safe fallback when the structured selectors are empty.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+import re
 from typing import Any
 
 JD_LABELS: tuple[str, ...] = (
@@ -50,6 +51,21 @@ COMPANY_STOP_LABELS: tuple[str, ...] = (
     "热门职位",
     "职位描述",
     "岗位职责",
+)
+
+INDUSTRY_LABELS: tuple[str, ...] = ("行业", "所属行业")
+SCALE_LABELS: tuple[str, ...] = ("规模", "公司规模", "人员规模")
+STAGE_LABELS: tuple[str, ...] = ("融资阶段", "融资情况")
+BENEFITS_LABELS: tuple[str, ...] = ("福利", "公司福利", "职位福利", "职位诱惑")
+
+STRUCTURED_FIELD_STOP_LABELS: tuple[str, ...] = (
+    *INDUSTRY_LABELS,
+    *SCALE_LABELS,
+    *STAGE_LABELS,
+    *BENEFITS_LABELS,
+    *COMPANY_LABELS,
+    *COMPANY_STOP_LABELS,
+    *JD_LABELS,
 )
 
 # Detail fields shared by every adapter. Values are bounded plain strings or
@@ -133,6 +149,89 @@ def _extract_section(
     if not tail:
         return None
     return _bound(tail, max_chars)
+
+
+def _find_actual_label(text: str, labels: Sequence[str]) -> tuple[int, str]:
+    """Find the earliest label followed by a colon delimiter.
+
+    API label names are often supplied without punctuation. Requiring the
+    punctuation present in the source prevents words such as ``规模`` inside
+    prose (for example ``公司规模测算工具``) from becoming section boundaries.
+    """
+    best_index = -1
+    best_label = ""
+    for label in labels:
+        if not label:
+            continue
+        search_from = 0
+        while True:
+            index = text.find(label, search_from)
+            if index < 0:
+                break
+            boundary = index + len(label)
+            while boundary < len(text) and text[boundary].isspace():
+                boundary += 1
+            if boundary < len(text) and text[boundary] in ":：":
+                if best_index < 0 or index < best_index:
+                    best_index, best_label = index, label
+                break
+            search_from = index + len(label)
+    return best_index, best_label
+
+
+def _extract_labeled_span(
+    body: object, labels: Sequence[str], stop_labels: Sequence[str]
+) -> str | None:
+    """Extract an unnormalized field slice so callers can retain separators."""
+    if body is None:
+        return None
+    text = str(body)
+    start, label = _find_actual_label(text, labels)
+    if start < 0:
+        return None
+    value_start = start + len(label)
+    while value_start < len(text) and text[value_start].isspace():
+        value_start += 1
+    if value_start < len(text) and text[value_start] in ":：":
+        value_start += 1
+    end = len(text)
+    for stop_label in stop_labels:
+        stop, _ = _find_actual_label(text[value_start:], (stop_label,))
+        if stop >= 0:
+            end = min(end, value_start + stop)
+    return text[value_start:end]
+
+
+def extract_labeled_field(
+    body: object,
+    labels: Sequence[str],
+    stop_labels: Sequence[str] = (),
+    max_chars: int = DEFAULT_DETAIL_CHARS,
+) -> str | None:
+    """Return the bounded plain-text value after the earliest actual label."""
+    span = _extract_labeled_span(body, labels, stop_labels)
+    if span is None:
+        return None
+    value = normalize_text(span.lstrip(_LEADING_PUNCTUATION))
+    return _bound(value, max_chars)
+
+
+def extract_benefits_from_body(body: object) -> list[str]:
+    """Return up to twenty unique, bounded benefit items from a body block."""
+    span = _extract_labeled_span(body, BENEFITS_LABELS, STRUCTURED_FIELD_STOP_LABELS)
+    if span is None:
+        return []
+    benefits: list[str] = []
+    seen: set[str] = set()
+    for item in re.split(r"[、，|\r\n]+", span):
+        value = normalize_text(item.lstrip(_LEADING_PUNCTUATION))
+        bounded = _bound(value, DEFAULT_DETAIL_CHARS)
+        if bounded and bounded not in seen:
+            seen.add(bounded)
+            benefits.append(bounded)
+            if len(benefits) >= _MAX_DETAIL_ITEMS:
+                break
+    return benefits
 
 
 def extract_jd_from_body(body: str, max_chars: int = 12000) -> str | None:
