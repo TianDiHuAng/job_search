@@ -156,6 +156,28 @@ async def test_detail_and_normalize_produce_bounded_canonical_record():
 
 
 @pytest.mark.asyncio
+async def test_detail_selector_benefits_are_split_lists_and_preserve_priority():
+    ctx = FakeContext(
+        detail={
+            ".job-benefits": "暂无",
+            ".job-benefit": "五险一金\n带薪年假",
+        }
+    )
+    card = JobCard(
+        url="https://www.zhipin.com/job_detail/BENEFITS-1.html",
+        title="工程师",
+        company="公司",
+    )
+    adapter = BossZhipinAdapter()
+
+    detail = await adapter.fetch_detail(ctx, card)
+    record = adapter.normalize(card, detail)
+
+    assert detail.raw["detail"]["benefits"] == ["五险一金", "带薪年假"]
+    assert record.raw["detail"]["benefits"] == ["五险一金", "带薪年假"]
+
+
+@pytest.mark.asyncio
 async def test_search_missing_required_selector_raises_fixed_safe_error():
     secret_page_text = "untrusted HTML <script>private-token</script>" * 100
     ctx = FakeContext(listings=[{"html": secret_page_text}])

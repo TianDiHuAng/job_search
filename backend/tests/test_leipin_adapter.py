@@ -652,6 +652,105 @@ async def test_detail_selector_benefit_newlines_are_preserved_and_win_over_body(
 
 
 @pytest.mark.asyncio
+async def test_detail_placeholder_selector_candidates_skip_to_later_valid_values():
+    ctx = FakeContext(
+        detail_html="""<html><body>
+        <div class="job-benefits">暂无</div>
+        <div class="welfare">五险一金，带薪年假</div>
+        <div class="company-industry">未知</div>
+        <div class="industry">教育</div>
+        <div class="company-scale">-</div>
+        <div class="scale">100-499人</div>
+        <div class="company-stage">未提供</div>
+        <div class="stage">A轮</div>
+        </body></html>"""
+    )
+    card = JobCard(
+        url="https://www.liepin.com/job/PLACEHOLDER-1.shtml",
+        title="工程师",
+        company="公司",
+    )
+
+    detail = await LeipinAdapter().fetch_detail(ctx, card)
+
+    assert detail.raw["detail"] == {
+        "benefits": ["五险一金", "带薪年假"],
+        "company_industry": "教育",
+        "company_scale": "100-499人",
+        "company_stage": "A轮",
+    }
+    assert ctx.body_reads == 1
+
+
+@pytest.mark.asyncio
+async def test_detail_empty_selector_values_do_not_block_body_fallback(monkeypatch):
+    async def fake_collect_detail(*_args, **_kwargs):
+        return {
+            "benefits": [],
+            "company_industry": "",
+        }
+
+    monkeypatch.setattr(
+        "app.crawler.adapters.leipin.collect_detail", fake_collect_detail
+    )
+    ctx = FakeContext(
+        detail_html="""<html><body>
+        行业：互联网 公司规模：100-499人 融资阶段：A轮 福利：五险一金、弹性工作
+        </body></html>"""
+    )
+    card = JobCard(
+        url="https://www.liepin.com/job/BODY-PLACEHOLDER.shtml",
+        title="工程师",
+        company="公司",
+    )
+
+    detail = await LeipinAdapter().fetch_detail(ctx, card)
+
+    assert detail.raw["detail"] == {
+        "benefits": ["五险一金", "弹性工作"],
+        "company_industry": "互联网",
+        "company_scale": "100-499人",
+        "company_stage": "A轮",
+    }
+    assert ctx.body_reads == 1
+
+
+@pytest.mark.asyncio
+async def test_detail_selector_benefits_keep_twenty_bounded_items_after_normalize():
+    class BenefitLineContext(FakeContext):
+        async def text(self, selector, within=None):
+            if selector == ".job-benefits":
+                root = within if within is not None else self._doc
+                nodes = root.xpath(_selector_to_xpath(selector))
+                if nodes:
+                    return nodes[0].text_content()
+            return await super().text(selector, within)
+
+    items = [f"福利{i}-" + "X" * 100 for i in range(20)]
+    ctx = BenefitLineContext(
+        detail_html=(
+            "<html><body><div class='job-benefits'>"
+            + "\n".join(items)
+            + "</div></body></html>"
+        )
+    )
+    card = JobCard(
+        url="https://www.liepin.com/job/BENEFITS-20.shtml",
+        title="工程师",
+        company="公司",
+    )
+    adapter = LeipinAdapter()
+
+    detail = await adapter.fetch_detail(ctx, card)
+    record = adapter.normalize(card, detail)
+
+    assert detail.raw["detail"]["benefits"] == items
+    assert record.raw["detail"]["benefits"] == items
+    assert len(record.raw["detail"]["benefits"]) == 20
+    assert all(len(item) <= 2000 for item in record.raw["detail"]["benefits"])
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("body", ["", "普通正文", "行业：公司规模：融资阶段：福利："])
 async def test_detail_missing_company_fields_degrades_without_error(body):
     ctx = FakeContext(detail_html=f"<html><body><p>{body}</p></body></html>")
