@@ -617,6 +617,41 @@ async def test_detail_selector_fields_win_over_conflicting_body_values(
 
 
 @pytest.mark.asyncio
+async def test_detail_selector_benefit_newlines_are_preserved_and_win_over_body():
+    class BenefitLineContext(FakeContext):
+        benefit_reads = 0
+
+        async def text(self, selector, within=None):
+            if selector == ".job-benefits":
+                self.benefit_reads += 1
+                root = within if within is not None else self._doc
+                nodes = root.xpath(_selector_to_xpath(selector))
+                if nodes:
+                    return nodes[0].text_content()
+            return await super().text(selector, within)
+
+    ctx = BenefitLineContext(
+        detail_html="""<html><body>
+        <div class="job-benefits">五险一金
+        带薪年假</div>
+        福利：仅正文福利
+        </body></html>"""
+    )
+    card = JobCard(
+        url="https://www.liepin.com/job/BODY-5.shtml", title="工程师", company="公司"
+    )
+
+    detail = await LeipinAdapter().fetch_detail(ctx, card)
+
+    assert detail.raw["detail"]["benefits"] == ["五险一金", "带薪年假"]
+    assert LeipinAdapter().normalize(card, detail).raw["detail"]["benefits"] == [
+        "五险一金", "带薪年假"
+    ]
+    assert ctx.body_reads == 1
+    assert ctx.benefit_reads == 1
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("body", ["", "普通正文", "行业：公司规模：融资阶段：福利："])
 async def test_detail_missing_company_fields_degrades_without_error(body):
     ctx = FakeContext(detail_html=f"<html><body><p>{body}</p></body></html>")

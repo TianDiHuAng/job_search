@@ -234,7 +234,7 @@ def normalize_benefits(value: object) -> list[str]:
     seen: set[str] = set()
     values = value if isinstance(value, (list, tuple)) else (value,)
     for source in values:
-        for item in re.split(r"[、，|\r\n]+", str(source)):
+        for item in re.split(r"[、，,;；|\r\n]+", str(source)):
             normalized = normalize_text(item.lstrip(_LEADING_PUNCTUATION))
             bounded = _bound(normalized, DEFAULT_DETAIL_CHARS)
             if bounded and bounded not in seen:
@@ -301,10 +301,20 @@ async def first_text(
     ctx: Any,
     selectors: Iterable[str],
     max_chars: int = DEFAULT_DETAIL_CHARS,
+    *,
+    preserve_line_breaks: bool = False,
 ) -> str | None:
     """Return the first non-empty bounded text across candidate selectors."""
     for selector in selectors:
-        text = normalize_text(await ctx.text(selector))
+        source = await ctx.text(selector)
+        if preserve_line_breaks:
+            text = "\n".join(
+                normalized
+                for line in str(source or "").splitlines()
+                if (normalized := normalize_text(line))
+            )
+        else:
+            text = normalize_text(source)
         if text:
             return text[:max_chars]
     return None
@@ -321,7 +331,9 @@ async def collect_detail(
         candidates = selectors.get(field)
         if not candidates:
             continue
-        text = await first_text(ctx, candidates, max_chars)
+        text = await first_text(
+            ctx, candidates, max_chars, preserve_line_breaks=field == "benefits"
+        )
         if text:
             detail[field] = text
     return detail

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import pytest
+
 from app.crawler.adapters.detail_text import (
     STRUCTURED_FIELD_STOP_LABELS,
     clean_detail,
+    collect_detail,
     extract_company_info_from_body,
     extract_benefits_from_body,
     extract_labeled_field,
@@ -145,6 +148,17 @@ def test_extract_benefits_splits_chinese_comma_pipe_and_newlines():
     ]
 
 
+def test_extract_benefits_splits_ascii_and_chinese_semicolons_and_commas():
+    body = "福利：五险一金,带薪年假;弹性工作；餐补"
+
+    assert extract_benefits_from_body(body) == [
+        "五险一金",
+        "带薪年假",
+        "弹性工作",
+        "餐补",
+    ]
+
+
 def test_extract_benefits_drops_empty_entries_and_deduplicates():
     body = "福利：五险一金、、弹性工作|五险一金\n |带薪年假"
 
@@ -176,3 +190,25 @@ def test_extract_labeled_field_stops_before_requirements_section():
         extract_labeled_field(body, ("行业",), STRUCTURED_FIELD_STOP_LABELS)
         == "互联网服务"
     )
+
+
+@pytest.mark.asyncio
+async def test_collect_detail_preserves_only_benefit_lines_with_one_selector_read():
+    class Context:
+        def __init__(self):
+            self.reads = []
+
+        async def text(self, selector):
+            self.reads.append(selector)
+            return "  first\t item \r\n second   item  "
+
+    ctx = Context()
+    detail = await collect_detail(
+        ctx, {"benefits": [".benefits"], "address": [".address"]}, max_chars=25
+    )
+
+    assert detail == {
+        "benefits": "first item\nsecond item",
+        "address": "first item second item",
+    }
+    assert sorted(ctx.reads) == [".address", ".benefits"]
