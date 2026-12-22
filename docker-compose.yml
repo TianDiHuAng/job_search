@@ -60,6 +60,12 @@ services:
       BROWSER_WORKER_TOKEN: ${BROWSER_WORKER_TOKEN:-}
       # Optional VNC password for the manual human-in-the-loop login display.
       BROWSER_VNC_PASSWORD: ${BROWSER_VNC_PASSWORD:-}
+      # All crawl targets are domestic (Boss/Liepin/Shixiseng): force direct
+      # networking and ignore any proxy inherited from the host environment.
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      ALL_PROXY: ""
+      NO_PROXY: "*"
     volumes:
       # The browser service resolves ready sessions from the same database as
       # the API/worker; storage references never cross the worker RPC boundary.

@@ -243,6 +243,11 @@ a form, or submits anything.
   are never serialized to an API response or SSE event.
 - **Headed browser only:** live site work runs in the separate `browser` service
   under Xvfb. There is no headless site crawling.
+- **Domestic sites, direct network only:** Boss/Liepin/Shixiseng are Chinese sites.
+  The browser service clears proxy environment variables and connects directly.
+  Do not route crawl traffic through a VPN; a flagged VPN exit makes Boss force a
+  security check. If the host runs a system-wide/TUN VPN, exclude Docker or disable
+  it while crawling. Use the VPN only for dependency installs and GitHub.
 - **Explicitly NO CAPTCHA / anti-bot bypass:** JobPilot does not solve, bypass, or
   defeat CAPTCHAs, and does not forge fingerprints, user agents, or other anti-bot
   signals. Login and any verification are done manually by a human in the loop
