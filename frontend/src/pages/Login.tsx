@@ -8,6 +8,7 @@ import ShaderBackdrop from "../fx/ShaderBackdrop";
 import Reveal from "../fx/Reveal";
 import TiltCard from "../fx/TiltCard";
 import { useTheme } from "../theme/ThemeContext";
+import { APP_VERSION } from "../version";
 
 const capabilities = ["简历解析", "多站点抓取", "智能匹配", "定制简历", "招呼语生成", "投递看板", "复盘追踪"];
 
@@ -89,7 +90,7 @@ export default function Login() {
       <div className="relative z-10 mx-auto flex min-h-screen w-full max-w-7xl flex-col px-5 py-6 sm:px-8">
         <header className="flex items-center justify-between">
           <Brand />
-          <span className="jp-chip">求职工作台 · v0.8</span>
+          <span className="jp-chip">求职工作台 · v{APP_VERSION}</span>
         </header>
 
         <main
