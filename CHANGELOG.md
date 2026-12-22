@@ -3,6 +3,36 @@
 All notable changes to JobPilot are recorded here. JobPilot is developed
 milestone by milestone; each milestone ships as working product.
 
+## [0.9.0] — UX release
+
+- Add **6 switchable themes** — Aurora glass (极光玻璃) / Editorial (纸感编辑) /
+  Brutal (粗野排版) / Neon (霓虹终端) / Liquid Chrome (液态铬) / Amber CRT
+  (琥珀终端) — each with its own **real product screenshots**; the selected theme
+  persists across reloads.
+- Add **WebGL liquid backdrops** that follow the active theme's palette, with a
+  static fallback for `prefers-reduced-motion` and coarse-pointer devices.
+- Add a **command palette (⌘K)** with actions: 新建简历 / 开始爬取 / 批量匹配 /
+  跳转 / 主题 / 快捷键.
+- Add **global keyboard shortcuts** (`g h` / `g j` / `g a` / `g s` to jump, `?` for
+  the help sheet).
+- Add a **notification center** for sessions, tasks, and follow-ups, with unread
+  state persisted across reloads.
+- Add a **workspace overview** with a suggested next step.
+- Add **follow-up reminder dates** on applications and surface them from the
+  overview.
+- Add **saved job filter views**.
+- **Sync job filters and pagination with the URL**, so the current view is
+  shareable and survives navigation/refresh.
+- Add **kanban drag-and-drop** with optimistic updates.
+- Add a **session onboarding stepper** and **site memory** so a returning site is
+  picked up where it left off.
+- Improve mobile: **bottom tabs**, larger touch targets, loading **skeletons**, and
+  **toasts**.
+- Accessibility: **skip link**, **focus traps / focus restore**, and **form error
+  association** for assistive tech.
+- Ship **local bundled fonts** (no external font CDN) and a unified **lucide icon
+  system**.
+
 ## [0.8.0] — M8 Polish / release
 
 - Add `GET /api/version` returning `{name, version}`, sourced from a single

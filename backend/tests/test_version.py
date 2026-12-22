@@ -8,7 +8,7 @@ container healthcheck. The version values are sourced from a single module
 from __future__ import annotations
 
 EXPECTED_NAME = "JobPilot"
-EXPECTED_VERSION = "0.8.0"
+EXPECTED_VERSION = "0.9.0"
 
 
 def test_version_endpoint_returns_name_and_version(client):

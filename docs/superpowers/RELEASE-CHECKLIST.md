@@ -1,41 +1,42 @@
-# Release Checklist — JobPilot 0.8.0
+# Release Checklist — JobPilot 0.9.0
 
-Release verification for the M8 polish/release milestone. Run every command below
+Release verification for the 0.9.0 UX release. Run every command below
 from the repository root unless a step says otherwise. A release is only ready when
 every required row is **PASS**; the image-build row is advisory and may be
 **ENVIRONMENT-BLOCKED** on restricted networks (see limitations).
 
-- Version: `0.8.0` (see `VERSION`)
-- Verified: 2026-12-19
+- Version: `0.9.0` (see `VERSION`)
+- Verified: 2026-12-22
 - Platform: Windows (Docker Desktop), Python 3.11.7, Node 24.13.0 / npm 11.16.0,
   Docker 29.9.2, Docker Compose v5.6.1
 
 ## Verification matrix
 
-| # | Check | Command | Expected | Result (2026-12-19) |
+| # | Check | Command | Expected | Result (2026-12-22) |
 | - | ----- | ------- | -------- | ------------------- |
-| 1 | Backend tests (full) | `E:\ai_project\something\jobpilot\backend\.venv\Scripts\python.exe -m pytest backend/tests -q` | all pass | **PASS** — `525 passed in 129.37s` |
-| 2 | Frontend tests (full) | `cd frontend && npm ci && npm test` | all pass | **PASS** — 9 files / 59 tests passed (`vitest run`) |
-| 3 | Frontend production build | `cd frontend && npm run build` | tsc + vite build succeed | **PASS** — `tsc --noEmit && vite build`, `dist/` emitted (110 modules) |
+| 1 | Backend tests (full) | `E:\ai_project\something\jobpilot\backend\.venv\Scripts\python.exe -m pytest backend/tests -q` | all pass | **PASS** — `544 passed in 115.80s` |
+| 2 | Frontend tests (full) | `cd frontend && npm ci && npm test` | all pass | **PASS** — 17 files / 111 tests passed (`vitest run`) |
+| 3 | Frontend production build | `cd frontend && npm run build` | tsc + vite build succeed | **PASS** — `tsc --noEmit && vite build`, `dist/` emitted (2354 modules) |
 | 4 | Compose file validity | `cp .env.example .env && docker compose config -q; rm -f .env` | exit 0 | **PASS** — exit 0, temp `.env` removed |
 | 5 | Whitespace / conflict markers | `git diff --check` | exit 0, no output | **PASS** — exit 0 |
 | 6 | Image build (advisory) | `cp .env.example .env && docker compose build api worker browser; rm -f .env` | images build | **ENVIRONMENT-BLOCKED** — see below |
 
 ### Notes on each run
 
-1. **Backend**: 525 tests pass. Equivalent invocation from the `backend/`
+1. **Backend**: 544 tests pass. Equivalent invocation from the `backend/`
    directory is `pytest tests -q` (config in `backend/pytest.ini` sets
    `pythonpath = .` and `testpaths = tests`). The suite is fully offline; the
    M8 acceptance test `tests/test_e2e_offline.py` runs the whole
    register→resume→match→materials→application pipeline in-process with a fake LLM.
 
 2. **Frontend tests**: `npm ci` installs from `frontend/package-lock.json`
-   (repo uses **npm**, not pnpm — do **not** add a `pnpm-lock.yaml`). 59 tests
-   across 9 files pass. `npm ci` may print an allow-scripts warning about
+   (repo uses **npm**, not pnpm — do **not** add a `pnpm-lock.yaml`). 111 tests
+   across 17 files pass. `npm ci` may print an allow-scripts warning about
    `esbuild`; the platform binary is still present and the build works.
 
 3. **Frontend build**: Produces `frontend/dist/index.html`,
-   `assets/index-*.css` (~16.8 kB) and `assets/index-*.js` (~309 kB).
+   `assets/index-*.css` (~89.6 kB) and `assets/index-*.js` (~379 kB), plus the
+   locally bundled `@fontsource` woff/woff2 files.
 
 4. **Compose config**: `docker compose config -q` validates
    `docker-compose.yml`. It needs a `.env` because services declare
@@ -110,8 +111,8 @@ every required row is **PASS**; the image-build row is advisory and may be
 
 ## Sign-off
 
-- [x] Backend tests (525 passed)
-- [x] Frontend tests (59 passed)
+- [x] Backend tests (544 passed)
+- [x] Frontend tests (111 passed)
 - [x] Frontend build
 - [x] `docker compose config -q`
 - [x] `git diff --check`

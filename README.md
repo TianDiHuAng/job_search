@@ -13,12 +13,15 @@ auto-apply bot:
 - JobPilot never submits an application for you — it prepares materials and hands
   you the link.
 
-Current release: **0.8.0**.
+Current release: **0.9.0** — a UX release that layers themes, a command palette,
+keyboard shortcuts, a notification center, and mobile/accessibility polish on top
+of the functional M1–M8 product.
 
 ## Milestones
 
 JobPilot was built milestone by milestone. Every milestone ships as working
-product, and M8 turns the stack into a documented, releasable product.
+product: M8 turned the stack into a documented, releasable product, and the
+**0.9.0 UX release** adds the interface and experience layer described below.
 
 | Milestone | Name | What it adds |
 | --------- | ---- | ------------ |
@@ -30,6 +33,7 @@ product, and M8 turns the stack into a documented, releasable product.
 | **M6** | Applications / kanban | Turn a pooled job into a tracked application on a kanban board, plus a semi-automatic *prepare* assist that prepares materials and returns the job link for you to submit. |
 | **M7** | Liepin + Shixiseng | Extend the crawler and job pool beyond Boss直聘 to 猎聘 (Liepin) and 实习僧 (Shixiseng) behind the same adapter protocol and safety guarantees. |
 | **M8** | Polish / release | `GET /api/version`, an offline end-to-end acceptance test, product documentation, and repository hygiene. |
+| **0.9** | UX release | Themeable interface (6 themes), command palette + shortcuts, notification center, workspace overview, saved views, mobile tabs, and accessibility polish — see **界面与体验（0.9）** below. |
 
 ## Architecture
 
@@ -125,6 +129,29 @@ Using it requires adding a Postgres driver (`psycopg[binary]`) to
 `docker-compose.yml` and `.env.example`.
 
 ## Feature walkthrough
+
+### 界面与体验（0.9）
+
+The 0.9.0 UX release adds an interface layer on top of the functional product;
+none of it changes the safety guarantees above.
+
+- **主题（6 套可切换主题）:** Aurora glass / Editorial / Brutal / Neon /
+  Liquid Chrome / Amber CRT, each with per-theme real product screenshots. The
+  choice persists across reloads. WebGL liquid backdrops follow the active theme's
+  palette and fall back to a static backdrop under `prefers-reduced-motion` or on
+  coarse-pointer devices.
+- **命令面板与快捷键:** a ⌘K command palette (新建简历 / 开始爬取 / 批量匹配 /
+  跳转 / 主题 / 快捷键) plus global shortcuts (`g h` / `g j` / `g a` / `g s` to
+  jump, `?` for the help sheet).
+- **通知中心:** sessions, crawl tasks, and follow-up reminders in one inbox, with
+  unread state persisted across reloads.
+- **工作台概览与保存视图:** a workspace overview with a suggested next step, saved
+  job filter views, and URL-synced filters/pagination so the current view is
+  shareable and survives refresh.
+- **移动端:** bottom tabs, larger touch targets, loading skeletons, and toasts.
+- **无障碍:** skip link, focus traps with focus restore, and form-error
+  association for assistive technology. Fonts are bundled locally and icons use a
+  single lucide system.
 
 ### Resume import, parse, edit, and export
 
@@ -317,6 +344,6 @@ Dockerfile.api      API image (uvicorn + Playwright Chromium; also runs the work
 Dockerfile.web      Web image (Vite build → nginx)
 docker-compose.yml  web + api + worker + browser (+ optional postgres profile)
 .env.example        Environment template (copy to .env)
-VERSION             Release version (0.8.0)
+VERSION             Release version (0.9.0)
 CHANGELOG.md        Milestone-by-milestone changes
 ```

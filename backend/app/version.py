@@ -8,4 +8,4 @@ secrets or build-environment details here: the endpoint must stay safe to expose
 from __future__ import annotations
 
 APP_NAME = "JobPilot"
-APP_VERSION = "0.8.0"
+APP_VERSION = "0.9.0"
