@@ -66,6 +66,8 @@ STRUCTURED_FIELD_STOP_LABELS: tuple[str, ...] = (
     *COMPANY_LABELS,
     *COMPANY_STOP_LABELS,
     *JD_LABELS,
+    *JD_STOP_LABELS,
+    "任职要求",
 )
 
 # Detail fields shared by every adapter. Values are bounded plain strings or

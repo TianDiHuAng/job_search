@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from app.crawler.adapters.detail_text import (
+    STRUCTURED_FIELD_STOP_LABELS,
     clean_detail,
     extract_company_info_from_body,
     extract_benefits_from_body,
@@ -162,3 +163,16 @@ def test_extract_benefits_limits_each_item_length():
     benefits = extract_benefits_from_body(body)
 
     assert benefits == ["x" * 2000, "弹性工作"]
+
+
+def test_extract_benefits_stops_before_application_section():
+    assert extract_benefits_from_body("福利：五险一金\n投递：邮箱") == ["五险一金"]
+
+
+def test_extract_labeled_field_stops_before_requirements_section():
+    body = "行业：互联网服务\n任职要求：熟悉 Python"
+
+    assert (
+        extract_labeled_field(body, ("行业",), STRUCTURED_FIELD_STOP_LABELS)
+        == "互联网服务"
+    )
