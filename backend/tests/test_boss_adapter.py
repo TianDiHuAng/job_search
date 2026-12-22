@@ -281,3 +281,29 @@ def test_normalize_salary_units(salary, minimum, maximum, unit):
     )
 
     assert (record.salary_min, record.salary_max, record.salary_unit) == (minimum, maximum, unit)
+
+
+@pytest.mark.asyncio
+async def test_search_parses_current_live_boss_markup():
+    """Regression: current boss cards use job-card-box/company-location and a digit font."""
+    ctx = FakeContext(
+        listings=[{
+            ".job-name": "电商客服",
+            ".boss-name": "以撒医学科技有限公司",
+            ".company-location": "南京·建邺区·集庆门",
+            ".salary": chr(0xE038) + "-" + chr(0xE03A) + "K",
+            "href": "/job_detail/7b7313d23146ff5903J_3ti4GVdY.html",
+        }],
+        url="https://www.zhipin.com/web/geek/jobs",
+    )
+    page = await BossZhipinAdapter().search(
+        ctx, CrawlParams(keywords="Python", max_pages=1), Checkpoint(page=1)
+    )
+
+    assert len(page.jobs) == 1
+    job = page.jobs[0]
+    assert job.title == "电商客服"
+    assert job.company == "以撒医学科技有限公司"
+    assert job.city == "南京·建邺区·集庆门"
+    assert job.salary_text == "7-9K"
+    assert "7b7313d23146ff5903J_3ti4GVdY" in job.url

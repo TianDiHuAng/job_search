@@ -64,6 +64,7 @@ _CITY_SELECTORS = (
     ".job-area",
     ".job-city",
     ".job-location",
+    ".company-location",
 )
 _SALARY_SELECTORS = (
     ".salary",
@@ -108,6 +109,16 @@ _COMPANY_INFO_SELECTORS = (
     ".company-detail",
 )
 _JOB_ID = re.compile(r"/(?:job_detail|job)/([^/?#]+)", re.IGNORECASE)
+_BOSS_FONT_MAP = {chr(0xE031 + digit): str(digit) for digit in range(10)}
+
+
+def _decode_boss_text(value: str | None) -> str | None:
+    """Restore digits rendered through Boss's kanzhun-mix obfuscation font."""
+    if not value:
+        return value
+    return "".join(_BOSS_FONT_MAP.get(character, character) for character in value)
+
+
 _SALARY = re.compile(
     r"(?P<low>\d+(?:\.\d+)?)\s*(?P<low_unit>[kKwW千万]?)\s*[-~—至到]\s*"
     r"(?P<high>\d+(?:\.\d+)?)\s*(?P<high_unit>[kKwW千万]?)"
@@ -186,16 +197,17 @@ class BossZhipinAdapter:
                         "BOSS_SELECTOR_MISSING", "Boss page is missing required job fields."
                     )
                 external_id = _external_id(url)
+                city = await _first_text(ctx, _CITY_SELECTORS, _MAX_TEXT, element)
+                salary_text = await _first_text(
+                    ctx, _SALARY_SELECTORS, _MAX_TEXT, element
+                )
                 jobs.append(JobCard(
                     external_id=external_id,
                     url=url,
-                    title=title,
-                    company=company,
-                    city=await _first_text(ctx, _CITY_SELECTORS, _MAX_TEXT, element) or None,
-                    salary_text=await _first_text(
-                        ctx, _SALARY_SELECTORS, _MAX_TEXT, element
-                    )
-                    or None,
+                    title=_decode_boss_text(title) or title,
+                    company=_decode_boss_text(company) or company,
+                    city=_decode_boss_text(city) or None,
+                    salary_text=_decode_boss_text(salary_text) or None,
                     raw={"site": self.site_id, "page": page_num},
                 ))
             max_pages = max(1, int(params.max_pages or 1))

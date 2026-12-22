@@ -296,9 +296,11 @@ container's uid once: `sudo chown -R 10001:10001 data` (the api runs as uid
 - **Live-site status (2026-12-22 probe).** Liepin's current DOM was calibrated
   (`.jobCardPcContainer` / `.jobTitleBox` / `.companyName`) and parsed 40/40 cards.
   Shixiseng cards/company/city parsed, and its glyph-obfuscated titles are decoded
-  from the page's WOFF font. Boss forced a security check and returned no job DOM
-  from the test VPN exit, so Boss still needs a residential IP / manual-session
-  validation before it can be called reliable.
+  from the page's WOFF font. Boss was verified through a direct (non-VPN) Edge
+  session: a real Python search returned 15 cards, and salary digits hidden behind
+  its `kanzhun-mix` font are decoded. Through the test VPN exit Boss forces a
+  security check and returns no job DOM, so run the browser service on a direct or
+  residential network rather than that flagged VPN exit.
 - **OCR is optional.** Image and scanned-PDF imports work only when the runtime has
   `tesseract` plus the Chinese language pack (`Dockerfile.api` installs them). When
   unavailable, extraction fails with a clear message instead of guessing; text-based
