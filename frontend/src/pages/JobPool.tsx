@@ -95,6 +95,78 @@ function persistSite(site: string): void {
   }
 }
 
+/** localStorage key holding the JSON array of saved job filter views. */
+const JOB_VIEWS_STORAGE_KEY = "jobpilot.jobViews";
+
+/** Maximum length of a saved view name. */
+const JOB_VIEW_NAME_MAX = 40;
+
+/** One persisted set of job-list filter values. */
+interface JobView {
+  id: string;
+  name: string;
+  site: string;
+  title: string;
+  company: string;
+  location: string;
+}
+
+/** True only for a value shaped like a persisted job view. */
+function isJobView(value: unknown): value is JobView {
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record.id === "string" &&
+    typeof record.name === "string" &&
+    typeof record.site === "string" &&
+    typeof record.title === "string" &&
+    typeof record.company === "string" &&
+    typeof record.location === "string"
+  );
+}
+
+/**
+ * Read the persisted job views, tolerating a missing localStorage, invalid JSON
+ * or any array entries that do not match the expected shape.
+ */
+function readStoredViews(): JobView[] {
+  try {
+    if (typeof localStorage === "undefined") return [];
+    const raw = localStorage.getItem(JOB_VIEWS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(isJobView);
+  } catch {
+    return [];
+  }
+}
+
+/** Best-effort persist of the saved views; never throws. */
+function persistViews(views: JobView[]): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(JOB_VIEWS_STORAGE_KEY, JSON.stringify(views));
+  } catch {
+    // Storage may be unavailable (private mode, quota); ignore.
+  }
+}
+
+/**
+ * Generate a stable-enough unique id for a saved view, preferring the platform
+ * `crypto.randomUUID` and falling back to a timestamp + random suffix.
+ */
+function makeViewId(): string {
+  try {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID();
+    }
+  } catch {
+    // Fall through to the manual id.
+  }
+  return `view-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 /**
  * Parse the `offset` query param into a non-negative integer page offset.
  * Anything that is not a plain non-negative integer falls back to 0.
@@ -737,6 +809,13 @@ export default function JobPool() {
   const [filterCompany, setFilterCompany] = useState(() => searchParams.get("company") ?? "");
   const [filterLocation, setFilterLocation] = useState(() => searchParams.get("location") ?? "");
 
+  // Saved filter views: persisted locally, rendered as chips by the filters.
+  const [views, setViews] = useState<JobView[]>(() => readStoredViews());
+  const [saveViewOpen, setSaveViewOpen] = useState(false);
+  const [viewName, setViewName] = useState("");
+  const viewPopoverRef = useRef<HTMLDivElement | null>(null);
+  const viewToggleRef = useRef<HTMLButtonElement | null>(null);
+
   // M4 matching: latest report per job id, per-job busy flags, and UI state.
   const [matches, setMatches] = useState<Record<number, MatchReport>>({});
   const [matchBusy, setMatchBusy] = useState<Record<number, boolean>>({});
@@ -769,16 +848,25 @@ export default function JobPool() {
   }, []);
 
   const loadJobs = useCallback(
-    async (nextOffset: number, override?: { site?: string }) => {
+    async (
+      nextOffset: number,
+      override?: { site?: string; title?: string; company?: string; location?: string },
+    ) => {
       setJobsLoading(true);
       try {
         const siteFilter =
           override?.site !== undefined ? override.site : filterSite;
+        const titleFilter =
+          override?.title !== undefined ? override.title : filterTitle;
+        const companyFilter =
+          override?.company !== undefined ? override.company : filterCompany;
+        const locationFilter =
+          override?.location !== undefined ? override.location : filterLocation;
         const page = await listJobs({
           site: siteFilter.trim() || undefined,
-          title: filterTitle.trim() || undefined,
-          company: filterCompany.trim() || undefined,
-          location: filterLocation.trim() || undefined,
+          title: titleFilter.trim() || undefined,
+          company: companyFilter.trim() || undefined,
+          location: locationFilter.trim() || undefined,
           limit: PAGE_SIZE,
           offset: nextOffset,
         });
@@ -840,6 +928,31 @@ export default function JobPool() {
     },
     [],
   );
+
+  // Close the save-view popover on Escape or an outside pointer press.
+  useEffect(() => {
+    if (!saveViewOpen) return;
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setSaveViewOpen(false);
+        viewToggleRef.current?.focus();
+      }
+    }
+    function handlePointer(event: MouseEvent) {
+      if (
+        viewPopoverRef.current &&
+        !viewPopoverRef.current.contains(event.target as Node)
+      ) {
+        setSaveViewOpen(false);
+      }
+    }
+    document.addEventListener("keydown", handleKey);
+    document.addEventListener("mousedown", handlePointer);
+    return () => {
+      document.removeEventListener("keydown", handleKey);
+      document.removeEventListener("mousedown", handlePointer);
+    };
+  }, [saveViewOpen]);
 
   const selectedSession = sessions?.find((item) => item.site === site) ?? null;
   const siteLabel =
@@ -1159,6 +1272,68 @@ export default function JobPool() {
       location: filterLocation,
       offset: 0,
     });
+  }
+
+  /** Toggle the inline save-view popover. */
+  function toggleSaveView() {
+    setSaveViewOpen((prev) => !prev);
+  }
+
+  /**
+   * Persist the current filter values as a named view. The name is trimmed and
+   * must be non-empty (duplicates are allowed); on success the popover closes.
+   */
+  function handleSaveView(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = viewName.trim();
+    if (!name) return;
+    const next: JobView[] = [
+      ...views,
+      {
+        id: makeViewId(),
+        name,
+        site: filterSite,
+        title: filterTitle,
+        company: filterCompany,
+        location: filterLocation,
+      },
+    ];
+    setViews(next);
+    persistViews(next);
+    setViewName("");
+    setSaveViewOpen(false);
+  }
+
+  /** Remove one saved view from storage and the UI. */
+  function deleteView(id: string) {
+    const next = views.filter((view) => view.id !== id);
+    setViews(next);
+    persistViews(next);
+  }
+
+  /**
+   * Apply a saved view: mirror its filters into the form state, fetch through
+   * the same path as the filter submit, sync the URL, and close the popover.
+   */
+  function applyView(view: JobView) {
+    setFilterSite(view.site);
+    setFilterTitle(view.title);
+    setFilterCompany(view.company);
+    setFilterLocation(view.location);
+    void loadJobs(0, {
+      site: view.site,
+      title: view.title,
+      company: view.company,
+      location: view.location,
+    });
+    syncFiltersToUrl({
+      site: view.site,
+      title: view.title,
+      company: view.company,
+      location: view.location,
+      offset: 0,
+    });
+    setSaveViewOpen(false);
   }
 
   const pagesCompleted = task ? numberFrom(task.progress?.pages_completed) : 0;
@@ -1764,6 +1939,85 @@ export default function JobPool() {
               筛选
             </button>
           </form>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted">
+              保存视图
+            </span>
+            <div ref={viewPopoverRef} className="relative">
+              <button
+                ref={viewToggleRef}
+                type="button"
+                aria-expanded={saveViewOpen}
+                aria-haspopup="dialog"
+                onClick={toggleSaveView}
+                className="jp-btn jp-btn-ghost jp-btn-sm"
+              >
+                保存当前视图
+              </button>
+              {saveViewOpen ? (
+                <form
+                  role="dialog"
+                  aria-label="保存视图"
+                  onSubmit={handleSaveView}
+                  className="jp-card absolute left-0 z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] space-y-3 p-3"
+                >
+                  <label className="block">
+                    <span className="jp-label">视图名称</span>
+                    <input
+                      aria-label="视图名称"
+                      type="text"
+                      maxLength={JOB_VIEW_NAME_MAX}
+                      required
+                      value={viewName}
+                      onChange={(event) => setViewName(event.target.value)}
+                      className="jp-input"
+                      placeholder="例如：上海前端"
+                    />
+                  </label>
+                  <div className="flex justify-end gap-2">
+                    <button type="submit" className="jp-btn jp-btn-primary jp-btn-sm">
+                      保存
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSaveViewOpen(false)}
+                      className="jp-btn jp-btn-ghost jp-btn-sm"
+                    >
+                      取消
+                    </button>
+                  </div>
+                </form>
+              ) : null}
+            </div>
+            {views.length > 0 ? (
+              <ul
+                className="flex min-w-0 flex-wrap items-center gap-2"
+                aria-label="已保存视图"
+              >
+                {views.map((view) => (
+                  <li key={view.id} className="jp-chip max-w-full">
+                    <button
+                      type="button"
+                      onClick={() => applyView(view)}
+                      className="max-w-[10rem] truncate text-left"
+                      title={view.name}
+                    >
+                      {view.name}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`删除视图:${view.name}`}
+                      onClick={() => deleteView(view.id)}
+                      className="ml-1 shrink-0 text-muted transition hover:text-danger"
+                    >
+                      ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
 
           {jobsLoading ? (
             <div className="mt-6 space-y-3" aria-busy="true" aria-label="岗位加载中">

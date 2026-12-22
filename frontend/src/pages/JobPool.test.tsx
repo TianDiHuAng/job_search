@@ -1302,3 +1302,109 @@ test("site switch updates site in the URL while keeping other filter params", as
   expect(search).toContain("company=Acme");
   expect(search).toContain("location=北京");
 });
+
+// ---------------------------------------------------------------------------
+// M10 saved job filter views
+// ---------------------------------------------------------------------------
+
+function storedViews(): unknown[] {
+  const raw = localStorage.getItem("jobpilot.jobViews");
+  if (!raw) return [];
+  const parsed: unknown = JSON.parse(raw);
+  return Array.isArray(parsed) ? parsed : [];
+}
+
+test("saves the current filters as a named view", async () => {
+  installApi({ jobsPage: pageWithJobs([makeJob({ id: 1 })]) });
+
+  await renderPage();
+
+  // Open the inline save-view popover.
+  await act(async () => {
+    button("保存当前视图").click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  // Enter a (padded) name and submit.
+  act(() => {
+    fireEvent.change(inputByLabel("视图名称"), { target: { value: "  上海前端  " } });
+  });
+  await act(async () => {
+    button("保存").click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  const stored = storedViews();
+  expect(stored).toHaveLength(1);
+  expect(stored[0]).toMatchObject({ name: "上海前端" });
+  // The saved view renders as a chip next to the filters.
+  expect(container.textContent).toContain("上海前端");
+});
+
+test("applies a saved view to the job query and the URL", async () => {
+  localStorage.setItem(
+    "jobpilot.jobViews",
+    JSON.stringify([
+      {
+        id: "view-1",
+        name: "上海 Go",
+        site: "liepin",
+        title: "Go",
+        company: "Acme",
+        location: "上海",
+      },
+    ]),
+  );
+  installApi({ jobsPage: pageWithJobs([makeJob({ id: 1 })]) });
+
+  await renderPage();
+
+  await act(async () => {
+    button("上海 Go").click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  const jobCall = mocks.get.mock.calls.filter(([url]) => url === "/jobs").pop();
+  expect(jobCall?.[1]?.params).toMatchObject({
+    site: "liepin",
+    title: "Go",
+    company: "Acme",
+    location: "上海",
+  });
+  const location = container.querySelector('[data-testid="location"]')?.textContent ?? "";
+  const search = decodeURIComponent(location);
+  expect(search).toContain("site=liepin");
+  expect(search).toContain("title=Go");
+  expect(search).toContain("company=Acme");
+  expect(search).toContain("location=上海");
+});
+
+test("deletes a saved view from storage and the UI", async () => {
+  localStorage.setItem(
+    "jobpilot.jobViews",
+    JSON.stringify([
+      { id: "view-1", name: "上海 Go", site: "", title: "Go", company: "", location: "" },
+    ]),
+  );
+  installApi({ jobsPage: pageWithJobs([makeJob({ id: 1 })]) });
+
+  await renderPage();
+  expect(container.textContent).toContain("上海 Go");
+
+  const remove = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="删除视图:上海 Go"]',
+  );
+  expect(remove).not.toBeNull();
+
+  await act(async () => {
+    remove!.click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(storedViews()).toHaveLength(0);
+  expect(container.textContent).not.toContain("上海 Go");
+});
