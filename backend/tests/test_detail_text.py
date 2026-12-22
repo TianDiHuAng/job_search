@@ -12,6 +12,8 @@ from app.crawler.adapters.detail_text import (
     extract_benefits_from_body,
     extract_labeled_field,
     extract_jd_from_body,
+    first_text,
+    normalize_benefits,
     normalize_text,
 )
 
@@ -107,8 +109,8 @@ def test_clean_detail_ignores_non_mapping():
 
 def test_extract_labeled_company_fields_stops_at_next_field_label():
     body = (
-        "行业：互联网服务规模：500-999人"
-        "融资阶段：B轮公司介绍：专注企业服务。"
+        "行业：互联网服务\n规模：500-999人"
+        "\n融资阶段：B轮\n公司介绍：专注企业服务。"
     )
     stop_labels = ("规模", "融资阶段", "公司介绍")
 
@@ -208,7 +210,156 @@ async def test_collect_detail_preserves_only_benefit_lines_with_one_selector_rea
     )
 
     assert detail == {
-        "benefits": "first item\nsecond item",
+        "benefits": ["first item", "second item"],
         "address": "first item second item",
     }
     assert sorted(ctx.reads) == [".address", ".benefits"]
+
+
+def test_explicit_company_scale_wins_over_embedded_team_scale_suffix():
+    body = "团队规模：10人\n公司规模：500-999人"
+
+    assert extract_labeled_field(body, ("规模", "公司规模", "人员规模")) == "500-999人"
+
+
+def test_explicit_company_industry_wins_over_embedded_customer_industry_suffix():
+    body = "客户行业：金融\n所属行业：互联网\n公司规模：100人"
+
+    assert extract_labeled_field(
+        body, ("行业", "所属行业"), STRUCTURED_FIELD_STOP_LABELS
+    ) == "互联网"
+
+
+def test_no_colon_stop_heading_requires_whole_trimmed_line():
+    assert extract_benefits_from_body("福利：五险一金\n职位描述\n负责开发\n工作地址\n北京") == [
+        "五险一金"
+    ]
+
+
+def test_company_intro_prose_is_not_a_section_boundary():
+    body = "职位描述：公司介绍页面需要负责开发，后续维护。\n公司介绍：另一段"
+
+    assert extract_jd_from_body(body) == "公司介绍页面需要负责开发，后续维护。"
+
+
+@pytest.mark.parametrize("body", ["公司介绍页面需要开发", "打开 公司介绍页面", "维护公司介绍页面"])
+def test_company_intro_prose_does_not_start_a_section(body):
+    assert extract_company_info_from_body(body) is None
+
+
+@pytest.mark.parametrize("embedded", ["客户行业", "服务行业"])
+def test_embedded_industry_suffix_does_not_start_or_stop_a_field(embedded):
+    assert extract_labeled_field(f"{embedded}：金融", ("行业", "所属行业")) is None
+    body = f"所属行业：互联网，{embedded}：金融\n公司规模：100人"
+    assert extract_labeled_field(
+        body, ("行业", "所属行业"), STRUCTURED_FIELD_STOP_LABELS
+    ) == f"互联网，{embedded}：金融"
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"])
+def test_bare_trimmed_company_heading_starts_and_stops_sections(newline):
+    body = f"职位描述{newline}负责开发{newline}  公司介绍 \t{newline}企业简介"
+    assert extract_jd_from_body(body) == "负责开发"
+    assert extract_company_info_from_body(body) == "企业简介"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", [None, "benefits"])
+@pytest.mark.parametrize(
+    "sentinel", ["-", "--", "---", "暂无", "无", "未知", "不详", "未提供", "N/A", "NA"]
+)
+async def test_first_text_skips_all_exact_normalized_sentinels_once(field, sentinel):
+    class Context:
+        def __init__(self):
+            self.reads = []
+
+        async def text(self, selector):
+            self.reads.append(selector)
+            return {".first": f" \t{sentinel}\n", ".second": "真实值", ".unused": "错误值"}[selector]
+
+    ctx = Context()
+    assert await first_text(ctx, [".first", ".second", ".unused"], field=field) == "真实值"
+    assert ctx.reads == [".first", ".second"]
+
+
+@pytest.mark.asyncio
+async def test_collect_detail_omits_placeholder_only_benefits():
+    class Context:
+        async def text(self, selector):
+            return " 暂无 "
+
+    assert await collect_detail(Context(), {"benefits": [".benefits"]}) == {}
+
+
+@pytest.mark.asyncio
+async def test_benefits_try_later_candidate_when_all_split_items_are_unusable():
+    class Context:
+        async def text(self, selector):
+            return {".first": "暂无\n--\n无", ".second": "真实福利"}[selector]
+
+    assert await collect_detail(Context(), {"benefits": [".first", ".second"]}) == {
+        "benefits": ["真实福利"]
+    }
+
+
+def test_benefits_keep_longer_phrases_and_drop_only_exact_placeholder_items():
+    assert normalize_benefits("暂无\n暂无额外福利\n无责任底薪\n无\nn/a") == [
+        "暂无额外福利", "无责任底薪"
+    ]
+
+
+def test_normalize_benefits_supports_custom_item_and_count_bounds():
+    assert normalize_benefits("abcdef,abcdef,second,third", max_chars=3, max_items=2) == [
+        "abc", "sec"
+    ]
+
+
+def test_normalize_benefits_empty_item_budget_returns_empty_list():
+    assert normalize_benefits("五险一金", max_items=0) == []
+
+
+@pytest.mark.asyncio
+async def test_first_text_skips_exact_placeholder_and_tries_later_selector():
+    class Context:
+        async def text(self, selector):
+            return {".first": "暂无", ".second": "真实福利"}[selector]
+
+    assert await first_text(Context(), [".first", ".second"], field="benefits") == "真实福利"
+
+
+@pytest.mark.asyncio
+async def test_collect_detail_returns_benefit_list_and_omits_placeholder_only_values():
+    class Context:
+        async def text(self, selector):
+            return {".benefits": "无", ".fallback": "真实福利", ".scale": "未知"}[selector]
+
+    detail = await collect_detail(
+        Context(), {"benefits": [".benefits", ".fallback"], "company_scale": [".scale"]}
+    )
+
+    assert detail == {"benefits": ["真实福利"]}
+
+
+@pytest.mark.asyncio
+async def test_collect_detail_splits_long_benefits_before_item_bounds():
+    class Context:
+        async def text(self, selector):
+            return "\n".join(f"{index:02d}" + "x" * 298 for index in range(20))
+
+    detail = await collect_detail(Context(), {"benefits": [".benefits"]})
+
+    assert isinstance(detail["benefits"], list)
+    assert len(detail["benefits"]) == 20
+    assert all(len(item) == 300 for item in detail["benefits"])
+
+
+@pytest.mark.asyncio
+async def test_collect_detail_caps_benefit_source_at_twelve_thousand_characters():
+    class Context:
+        async def text(self, selector):
+            return "\n".join(f"{index:02d}" + "x" * 598 for index in range(20))
+
+    detail = await collect_detail(Context(), {"benefits": [".benefits"]})
+
+    assert len(detail["benefits"]) == 20
+    assert len(detail["benefits"][-1]) == 581

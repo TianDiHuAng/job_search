@@ -88,6 +88,9 @@ _MAX_DETAIL_ITEMS = 20
 # Punctuation that commonly follows a label (e.g. "职位描述：") and should not
 # lead the extracted section.
 _LEADING_PUNCTUATION = " \t\r\n:：;；,，.。、|/-—_·•…\"'“”‘’()（）[]【】<>《》"
+_LABEL_BOUNDARY_PUNCTUATION = ":：;；,，.。、|/-—_·•…\"'“”‘’()（）[]【】<>《》"
+_PLACEHOLDERS = {"-", "--", "---", "暂无", "无", "未知", "不详", "未提供", "n/a", "na"}
+_BENEFITS_SOURCE_CHARS = 12000
 
 
 def normalize_text(value: object) -> str:
@@ -97,27 +100,58 @@ def normalize_text(value: object) -> str:
     return " ".join(str(value).split())
 
 
+def _label_boundary(char: str) -> bool:
+    return char.isspace() or char in _LABEL_BOUNDARY_PUNCTUATION
+
+
 def _first_label_index(
     text: str, labels: Sequence[str]
 ) -> tuple[int, str]:
-    """Return the earliest label occurrence and the label that matched."""
+    """Return the earliest standalone label, preferring longer overlaps."""
     best_index = -1
     best_label = ""
     for label in labels:
-        index = text.find(label)
-        if index != -1 and (best_index == -1 or index < best_index):
-            best_index = index
-            best_label = label
+        if not label:
+            continue
+        search_from = 0
+        while (index := text.find(label, search_from)) != -1:
+            before_ok = index == 0 or _label_boundary(text[index - 1])
+            after = index + len(label)
+            after_ok = after == len(text) or _label_boundary(text[after])
+            if before_ok and after_ok and (
+                best_index < 0 or index < best_index or
+                (index == best_index and len(label) > len(best_label))
+            ):
+                best_index, best_label = index, label
+            search_from = index + len(label)
     return best_index, best_label
 
 
 def _first_stop_index(text: str, stops: Sequence[str]) -> int:
-    """Return the earliest stop-label occurrence, or -1 when none exists."""
+    """Return the earliest delimited stop or whole-line bare heading."""
     best = -1
     for stop in stops:
-        index = text.find(stop)
-        if index != -1 and (best == -1 or index < best):
-            best = index
+        if not stop:
+            continue
+        search_from = 0
+        while (index := text.find(stop, search_from)) != -1:
+            before_ok = index == 0 or _label_boundary(text[index - 1])
+            after = index + len(stop)
+            while after < len(text) and text[after].isspace() and text[after] not in "\r\n":
+                after += 1
+            has_colon = after < len(text) and text[after] in ":："
+            line_start = max(text.rfind("\n", 0, index), text.rfind("\r", 0, index)) + 1
+            line_end_candidates = [
+                position
+                for position in (text.find("\n", after), text.find("\r", after))
+                if position >= 0
+            ]
+            line_end = min(line_end_candidates, default=len(text))
+            whole_line = not text[line_start:index].strip() and not text[after:line_end].strip()
+            if before_ok and (has_colon or whole_line) and (best < 0 or index < best):
+                best = index
+                break
+            search_from = index + len(stop)
     return best
 
 
@@ -137,7 +171,7 @@ def _extract_section(
     stops: Sequence[str],
     max_chars: int,
 ) -> str | None:
-    text = normalize_text(body)
+    text = str(body) if body is not None else ""
     if not text:
         return None
     start, label = _first_label_index(text, labels)
@@ -171,10 +205,11 @@ def _find_actual_label(text: str, labels: Sequence[str]) -> tuple[int, str]:
             if index < 0:
                 break
             boundary = index + len(label)
+            before_ok = index == 0 or _label_boundary(text[index - 1])
             while boundary < len(text) and text[boundary].isspace():
                 boundary += 1
-            if boundary < len(text) and text[boundary] in ":：":
-                if best_index < 0 or index < best_index:
+            if before_ok and boundary < len(text) and text[boundary] in ":：":
+                if best_index < 0 or index < best_index or (index == best_index and len(label) > len(best_label)):
                     best_index, best_label = index, label
                 break
             search_from = index + len(label)
@@ -201,6 +236,9 @@ def _extract_labeled_span(
         stop, _ = _find_actual_label(text[value_start:], (stop_label,))
         if stop >= 0:
             end = min(end, value_start + stop)
+        bare_stop = _first_stop_index(text[value_start:], (stop_label,))
+        if bare_stop >= 0:
+            end = min(end, value_start + bare_stop)
     return text[value_start:end]
 
 
@@ -226,9 +264,13 @@ def extract_benefits_from_body(body: object) -> list[str]:
     return normalize_benefits(span)
 
 
-def normalize_benefits(value: object) -> list[str]:
+def normalize_benefits(
+    value: object, max_chars: int = DEFAULT_DETAIL_CHARS, max_items: int = _MAX_DETAIL_ITEMS
+) -> list[str]:
     """Normalize selector-provided benefits to bounded, unique plain strings."""
     if value is None:
+        return []
+    if max_items <= 0:
         return []
     benefits: list[str] = []
     seen: set[str] = set()
@@ -236,11 +278,13 @@ def normalize_benefits(value: object) -> list[str]:
     for source in values:
         for item in re.split(r"[、，,;；|\r\n]+", str(source)):
             normalized = normalize_text(item.lstrip(_LEADING_PUNCTUATION))
-            bounded = _bound(normalized, DEFAULT_DETAIL_CHARS)
+            if normalized.casefold() in _PLACEHOLDERS:
+                continue
+            bounded = _bound(normalized, max_chars)
             if bounded and bounded not in seen:
                 seen.add(bounded)
                 benefits.append(bounded)
-                if len(benefits) >= _MAX_DETAIL_ITEMS:
+                if len(benefits) >= max_items:
                     return benefits
     return benefits
 
@@ -303,10 +347,14 @@ async def first_text(
     max_chars: int = DEFAULT_DETAIL_CHARS,
     *,
     preserve_line_breaks: bool = False,
+    field: str | None = None,
 ) -> str | None:
     """Return the first non-empty bounded text across candidate selectors."""
     for selector in selectors:
         source = await ctx.text(selector)
+        is_benefits = field == "benefits"
+        if is_benefits:
+            preserve_line_breaks = True
         if preserve_line_breaks:
             text = "\n".join(
                 normalized
@@ -315,8 +363,12 @@ async def first_text(
             )
         else:
             text = normalize_text(source)
-        if text:
-            return text[:max_chars]
+        sentinel = normalize_text(text).casefold()
+        if not text or sentinel in _PLACEHOLDERS:
+            continue
+        if is_benefits and not normalize_benefits(text):
+            continue
+        return text[:_BENEFITS_SOURCE_CHARS if is_benefits else max_chars]
     return None
 
 
@@ -331,9 +383,7 @@ async def collect_detail(
         candidates = selectors.get(field)
         if not candidates:
             continue
-        text = await first_text(
-            ctx, candidates, max_chars, preserve_line_breaks=field == "benefits"
-        )
+        text = await first_text(ctx, candidates, max_chars, field=field)
         if text:
-            detail[field] = text
+            detail[field] = normalize_benefits(text) if field == "benefits" else text
     return detail
