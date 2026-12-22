@@ -1546,3 +1546,157 @@ test("clears the selection when filters or the page change", async () => {
     container.querySelector<HTMLInputElement>('[data-testid="select-job-2"]')?.checked,
   ).toBe(false);
 });
+
+// ---------------------------------------------------------------------------
+// M12 side-by-side job comparison
+// ---------------------------------------------------------------------------
+
+test("compares two selected jobs and highlights the best salary and match score", async () => {
+  installApi({
+    jobsPage: pageWithJobs([
+      makeJob({ id: 1, title: "Alpha Engineer", salary_text: null, salary_max: 30000 }),
+      makeJob({ id: 2, title: "Beta Engineer", salary_text: null, salary_max: 25000 }),
+    ]),
+    matchesPage: {
+      items: [
+        reportFor(1, { score: 70, verdict: "good" }),
+        reportFor(2, { score: 88, verdict: "strong" }),
+      ],
+      total: 2,
+      limit: 100,
+      offset: 0,
+    },
+  });
+
+  await renderPage();
+
+  await act(async () => {
+    fireEvent.click(
+      container.querySelector<HTMLInputElement>('[data-testid="select-job-1"]')!,
+    );
+    fireEvent.click(
+      container.querySelector<HTMLInputElement>('[data-testid="select-job-2"]')!,
+    );
+    await Promise.resolve();
+  });
+  await flush();
+
+  const compare = button("对比所选（2）");
+  expect(compare.disabled).toBe(false);
+
+  await act(async () => {
+    compare.click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  const dialog = container.querySelector('[role="dialog"]');
+  expect(dialog).not.toBeNull();
+  const text = dialog!.textContent ?? "";
+  expect(text).toContain("Alpha Engineer");
+  expect(text).toContain("Beta Engineer");
+  expect(text).toContain("最多对比 4 个岗位");
+
+  // The higher match score (88) is the highlighted best cell, not the lower one.
+  const bestScore = dialog!.querySelector('[data-row="match"][data-best="true"]');
+  expect(bestScore).not.toBeNull();
+  expect(bestScore!.textContent).toContain("88");
+  // The higher salary_max (30000) is highlighted too.
+  const bestSalary = dialog!.querySelector('[data-row="salary"][data-best="true"]');
+  expect(bestSalary).not.toBeNull();
+  expect(bestSalary!.textContent).toContain("30000");
+});
+
+test("closes the compare dialog with Escape and keeps the selection", async () => {
+  installApi({
+    jobsPage: pageWithJobs([
+      makeJob({ id: 1, title: "Alpha" }),
+      makeJob({ id: 2, title: "Beta" }),
+    ]),
+    matchesPage: {
+      items: [reportFor(1, { score: 60 }), reportFor(2, { score: 75 })],
+      total: 2,
+      limit: 100,
+      offset: 0,
+    },
+  });
+
+  await renderPage();
+
+  await act(async () => {
+    fireEvent.click(
+      container.querySelector<HTMLInputElement>('[data-testid="select-job-1"]')!,
+    );
+    fireEvent.click(
+      container.querySelector<HTMLInputElement>('[data-testid="select-job-2"]')!,
+    );
+    await Promise.resolve();
+  });
+  await flush();
+
+  await act(async () => {
+    button("对比所选（2）").click();
+    await Promise.resolve();
+  });
+  await flush();
+  expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+
+  await act(async () => {
+    fireEvent.keyDown(document, { key: "Escape" });
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(container.querySelector('[role="dialog"]')).toBeNull();
+  // Closing the dialog leaves the selection untouched.
+  expect(
+    container.querySelector<HTMLInputElement>('[data-testid="select-job-1"]')?.checked,
+  ).toBe(true);
+  expect(
+    container.querySelector<HTMLInputElement>('[data-testid="select-job-2"]')?.checked,
+  ).toBe(true);
+});
+
+test("disables the compare button outside the 2–4 selection range", async () => {
+  installApi({
+    jobsPage: pageWithJobs(
+      [1, 2, 3, 4, 5].map((id) => makeJob({ id, title: `Job ${id}` })),
+    ),
+  });
+
+  await renderPage();
+
+  // N = 1: disabled with the minimum hint.
+  await act(async () => {
+    fireEvent.click(
+      container.querySelector<HTMLInputElement>('[data-testid="select-job-1"]')!,
+    );
+    await Promise.resolve();
+  });
+  await flush();
+  const withOne = button("对比所选（1）");
+  expect(withOne.disabled).toBe(true);
+  expect(withOne.getAttribute("title")).toBe("至少选择 2 个岗位");
+
+  // N = 5: still disabled, now with the maximum hint.
+  await act(async () => {
+    for (const id of [2, 3, 4, 5]) {
+      fireEvent.click(
+        container.querySelector<HTMLInputElement>(`[data-testid="select-job-${id}"]`)!,
+      );
+    }
+    await Promise.resolve();
+  });
+  await flush();
+  const withFive = button("对比所选（5）");
+  expect(withFive.disabled).toBe(true);
+  expect(withFive.getAttribute("title")).toBe("最多对比 4 个岗位");
+
+  // A disabled control cannot open the dialog.
+  await act(async () => {
+    withFive.click();
+    await Promise.resolve();
+  });
+  await flush();
+  expect(container.querySelector('[role="dialog"]')).toBeNull();
+});

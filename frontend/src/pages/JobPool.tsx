@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { prepareApplication } from "../api/applications";
+import JobCompareDialog from "../components/JobCompareDialog";
 import NotificationBell from "../components/NotificationBell";
 import Marquee from "../fx/Marquee";
 import Reveal from "../fx/Reveal";
@@ -829,6 +830,8 @@ export default function JobPool() {
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
   const [useLlm, setUseLlm] = useState(false);
   const [detailJobId, setDetailJobId] = useState<number | null>(null);
+  // Side-by-side comparison of 2–4 selected jobs; closing keeps the selection.
+  const [compareOpen, setCompareOpen] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -1185,6 +1188,15 @@ export default function JobPool() {
     }
   }
 
+  /**
+   * Open the side-by-side comparison for the current 2–4 selected jobs. The
+   * selection is left intact, so closing the dialog restores the same view.
+   */
+  function handleOpenCompare() {
+    if (selectedCount < 2 || selectedCount > 4) return;
+    setCompareOpen(true);
+  }
+
   async function handleTaskAction(action: "pause" | "resume" | "cancel") {
     if (!task) return;
     setActionBusy(true);
@@ -1415,6 +1427,8 @@ export default function JobPool() {
   const someSelectedOnPage =
     selectedOnPageCount > 0 && !allSelectedOnPage;
   const selectedCount = selectedIds.size;
+  // Selected jobs on the current page, in list order, for the compare dialog.
+  const selectedJobs = pageItems.filter((job) => selectedIds.has(job.id));
 
   // Reflect a partial page selection as the native tri-state on the checkbox.
   useEffect(() => {
@@ -1990,6 +2004,23 @@ export default function JobPool() {
                 </button>
               ) : null}
               {selectedCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={handleOpenCompare}
+                  disabled={selectedCount < 2 || selectedCount > 4}
+                  title={
+                    selectedCount < 2
+                      ? "至少选择 2 个岗位"
+                      : selectedCount > 4
+                        ? "最多对比 4 个岗位"
+                        : undefined
+                  }
+                  className="jp-btn jp-btn-subtle jp-btn-sm"
+                >
+                  对比所选（{selectedCount}）
+                </button>
+              ) : null}
+              {selectedCount > 0 ? (
                 <span
                   data-testid="selected-count"
                   className="text-sm font-medium text-primary"
@@ -2186,6 +2217,14 @@ export default function JobPool() {
           </div>
         </div>
       </main>
+
+      {compareOpen && selectedJobs.length >= 2 ? (
+        <JobCompareDialog
+          jobs={selectedJobs}
+          reports={matches}
+          onClose={() => setCompareOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }
