@@ -158,4 +158,25 @@ export async function downloadExportData(
   return filename;
 }
 
+/**
+ * Download the caller's match reports as a standalone HTML report.
+ *
+ * Same authenticated-blob flow as {@link downloadExportData}: the bearer header
+ * cannot ride along with a plain navigation, so the request goes through the
+ * shared axios client and the returned blob is saved via a temporary object
+ * URL. Returns the filename taken from `Content-Disposition` (or a stable
+ * fallback).
+ */
+export async function downloadMatchReport(): Promise<string> {
+  const response = await api.get("/export/matches/report", {
+    responseType: "blob",
+  });
+  const filename = filenameFromDisposition(
+    response.headers?.["content-disposition"],
+    "jobpilot-match-report.html",
+  );
+  triggerBlobDownload(response.data as Blob, filename);
+  return filename;
+}
+
 export default api;

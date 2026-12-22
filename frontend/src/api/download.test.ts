@@ -22,6 +22,7 @@ vi.mock("axios", () => ({
 
 import {
   downloadExportData,
+  downloadMatchReport,
   downloadResume,
   filenameFromDisposition,
 } from "./client";
@@ -94,6 +95,37 @@ test("downloadExportData fetches a blob and returns the disposition filename", a
   expect(createObjectURL).toHaveBeenCalledWith(blob);
   expect(click).toHaveBeenCalledTimes(1);
   expect(revokeObjectURL).toHaveBeenCalledWith("blob:export");
+
+  click.mockRestore();
+});
+
+test("downloadMatchReport fetches the HTML report blob and downloads it", async () => {
+  const blob = new Blob(["<!doctype html>"], { type: "text/html" });
+  hoisted.get.mockResolvedValue({
+    data: blob,
+    headers: {
+      "content-disposition":
+        'attachment; filename="jobpilot-match-report.html"',
+    },
+  });
+
+  const createObjectURL = vi.fn(() => "blob:report");
+  const revokeObjectURL = vi.fn();
+  (URL as unknown as { createObjectURL: unknown }).createObjectURL = createObjectURL;
+  (URL as unknown as { revokeObjectURL: unknown }).revokeObjectURL = revokeObjectURL;
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => {});
+
+  const name = await downloadMatchReport();
+
+  expect(hoisted.get).toHaveBeenCalledWith("/export/matches/report", {
+    responseType: "blob",
+  });
+  expect(name).toBe("jobpilot-match-report.html");
+  expect(createObjectURL).toHaveBeenCalledWith(blob);
+  expect(click).toHaveBeenCalledTimes(1);
+  expect(revokeObjectURL).toHaveBeenCalledWith("blob:report");
 
   click.mockRestore();
 });

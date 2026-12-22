@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   del: vi.fn(),
   fetch: vi.fn(),
   downloadExportData: vi.fn(),
+  downloadMatchReport: vi.fn(),
 }));
 
 const appMocks = vi.hoisted(() => ({
@@ -29,6 +30,7 @@ vi.mock("../api/client", () => ({
   default: { get: mocks.get, post: mocks.post, put: mocks.put, delete: mocks.del },
   getStoredToken: () => "test-token",
   downloadExportData: mocks.downloadExportData,
+  downloadMatchReport: mocks.downloadMatchReport,
 }));
 
 vi.mock("../api/applications", () => ({
@@ -294,6 +296,7 @@ beforeEach(() => {
   mocks.del.mockReset();
   mocks.fetch.mockReset();
   mocks.downloadExportData.mockReset();
+  mocks.downloadMatchReport.mockReset();
   appMocks.prepareApplication.mockReset();
   vi.stubGlobal("fetch", mocks.fetch);
   installApi();
@@ -1801,4 +1804,20 @@ test("exports jobs and matches through the download helper", async () => {
   });
   await flush();
   expect(mocks.downloadExportData).toHaveBeenCalledWith("matches", "json");
+});
+
+test("exports the standalone HTML match report through the client helper", async () => {
+  installApi({ jobsPage: pageWithJobs([makeJob({ id: 1 })]) });
+  mocks.downloadMatchReport.mockResolvedValue("jobpilot-match-report.html");
+
+  await renderPage();
+
+  await act(async () => {
+    container
+      .querySelector<HTMLButtonElement>('[data-testid="export-match-report"]')!
+      .click();
+    await Promise.resolve();
+  });
+  await flush();
+  expect(mocks.downloadMatchReport).toHaveBeenCalledTimes(1);
 });

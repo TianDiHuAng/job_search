@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { prepareApplication } from "../api/applications";
+import { downloadMatchReport } from "../api/client";
 import ExportControls from "../components/ExportControls";
 import JobCompareDialog from "../components/JobCompareDialog";
 import JobDetailDialog from "../components/JobDetailDialog";
@@ -836,6 +837,8 @@ export default function JobPool() {
   const [detailJob, setDetailJob] = useState<Job | null>(null);
   // Side-by-side comparison of 2–4 selected jobs; closing keeps the selection.
   const [compareOpen, setCompareOpen] = useState(false);
+  // Standalone HTML match-report download in flight.
+  const [reportExportBusy, setReportExportBusy] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -1141,6 +1144,19 @@ export default function JobPool() {
       setError(errorMessage(reason, "批量匹配失败，请稍后重试。"));
     } finally {
       setBatchBusy(false);
+    }
+  }
+
+  /** Download the standalone HTML match report through the blob helper. */
+  async function handleExportMatchReport() {
+    setReportExportBusy(true);
+    try {
+      const filename = await downloadMatchReport();
+      push(`已导出 ${filename}`, "success");
+    } catch {
+      push("导出失败，请稍后重试。", "error");
+    } finally {
+      setReportExportBusy(false);
     }
   }
 
@@ -2043,6 +2059,15 @@ export default function JobPool() {
               <span className="text-sm font-medium text-muted">共 {total} 个岗位</span>
               <ExportControls kind="jobs" label="导出岗位" />
               <ExportControls kind="matches" label="导出匹配" />
+              <button
+                type="button"
+                data-testid="export-match-report"
+                onClick={() => void handleExportMatchReport()}
+                disabled={reportExportBusy}
+                className="jp-btn jp-btn-ghost jp-btn-sm"
+              >
+                {reportExportBusy ? "导出中…" : "导出匹配报告"}
+              </button>
             </div>
           </div>
 

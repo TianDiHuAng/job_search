@@ -17,9 +17,10 @@ loop.
 from __future__ import annotations
 
 import csv
+import html
 import io
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -42,7 +43,19 @@ _DOCX_MEDIA_TYPE = (
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 )
 _CSV_MEDIA_TYPE = "text/csv; charset=utf-8"
+_HTML_MEDIA_TYPE = "text/html; charset=utf-8"
 _ERR_BAD_FORMAT = "Unsupported export format."
+
+# Newest N match reports rendered into the standalone HTML report.
+_MATCH_REPORT_LIMIT = 500
+
+# Human-readable verdict labels shared by the summary and each job card.
+_VERDICT_LABELS: dict[str, str] = {
+    "strong": "强匹配",
+    "good": "较匹配",
+    "fair": "一般匹配",
+    "weak": "匹配较弱",
+}
 
 # Safe, allow-listed columns per data-export kind. Order defines the CSV header.
 _EXPORT_COLUMNS: dict[str, list[str]] = {
@@ -215,6 +228,211 @@ def _application_rows(session: Session, user_id: int) -> list[dict[str, Any]]:
     return rows
 
 
+def _match_report_rows(session: Session, user_id: int) -> list[dict[str, Any]]:
+    """The caller's match reports joined with their jobs, newest first.
+
+    Only rows whose report *and* job both belong to ``user_id`` are included, so
+    no other user's job text can ever appear in the report. Capped at
+    ``_MATCH_REPORT_LIMIT`` to keep the generated document bounded.
+    """
+    statement = (
+        select(MatchReport, Job)
+        .join(Job, Job.id == MatchReport.job_id)
+        .where(MatchReport.user_id == user_id, Job.user_id == user_id)
+        .order_by(MatchReport.id.desc())
+        .limit(_MATCH_REPORT_LIMIT)
+    )
+    rows: list[dict[str, Any]] = []
+    for report, job in session.exec(statement).all():
+        reason = ""
+        if report.reasons:
+            reason = report.reasons[0]
+        elif report.gaps:
+            reason = report.gaps[0]
+        rows.append(
+            {
+                "title": job.title or "",
+                "company": job.company or "",
+                "city": job.city or "",
+                "salary_text": job.salary_text or "",
+                "score": report.score,
+                "verdict": report.verdict,
+                "matched_skills": list(report.matched_skills or []),
+                "missing_skills": list(report.missing_skills or []),
+                "reason": reason,
+            }
+        )
+    return rows
+
+
+def _verdict_counts(rows: list[dict[str, Any]]) -> dict[str, int]:
+    """Count rows per verdict bucket, plus the total, for the summary tiles."""
+    counts = {"total": len(rows), "strong": 0, "good": 0, "fair": 0, "weak": 0}
+    for row in rows:
+        verdict = row["verdict"]
+        if verdict in ("strong", "good", "fair", "weak"):
+            counts[verdict] += 1
+    return counts
+
+
+_REPORT_CSS = """
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: #f6f7f9;
+  color: #1f2933;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    Helvetica, Arial, sans-serif;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+.wrap { max-width: 960px; margin: 0 auto; padding: 40px 24px 64px; }
+.report-head { margin-bottom: 8px; }
+h1 { font-size: 26px; margin: 0 0 6px; letter-spacing: .01em; }
+.generated { color: #6b7785; font-size: 13px; }
+.summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 12px;
+  margin: 24px 0 32px;
+}
+.metric {
+  background: #fff; border: 1px solid #e4e8ee; border-radius: 12px;
+  padding: 14px 16px; text-align: center;
+}
+.metric-value {
+  display: block; font-size: 26px; font-weight: 700; color: #1f2933;
+  font-variant-numeric: tabular-nums;
+}
+.metric-label { display: block; margin-top: 2px; font-size: 12px; color: #6b7785; }
+.cards { display: grid; gap: 16px; }
+.card {
+  background: #fff; border: 1px solid #e4e8ee; border-radius: 14px;
+  padding: 18px 20px; break-inside: avoid;
+}
+.card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.job-title { font-size: 18px; margin: 0; }
+.score {
+  font-size: 22px; font-weight: 700; color: #2563eb;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.meta { margin: 6px 0 0; color: #52606d; font-size: 14px; }
+.verdict {
+  display: inline-block; margin: 10px 0 0; padding: 2px 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; background: #eef2ff; color: #3730a3;
+}
+.details {
+  margin: 14px 0 0; display: grid; grid-template-columns: 96px 1fr;
+  gap: 6px 12px; font-size: 14px;
+}
+.details dt { color: #6b7785; font-weight: 600; }
+.details dd { margin: 0; color: #1f2933; word-break: break-word; }
+.empty {
+  background: #fff; border: 1px dashed #cbd2da; border-radius: 14px;
+  padding: 40px; text-align: center; color: #6b7785;
+}
+footer { margin-top: 36px; color: #9aa5b1; font-size: 12px; text-align: center; }
+@media print {
+  body { background: #fff; }
+  .wrap { max-width: none; padding: 0; }
+  .card, .metric { border-color: #d7dde4; }
+  .card { page-break-inside: avoid; }
+}
+"""
+
+
+def _render_match_report_html(rows: list[dict[str, Any]]) -> str:
+    """Render rows as a fully self-contained, escaped HTML document.
+
+    Every value taken from the database is passed through :func:`html.escape`,
+    so job titles or companies containing markup can never inject HTML. The
+    document references no external assets (no CDN, fonts, or images), so it
+    opens and prints correctly offline.
+    """
+    generated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    counts = _verdict_counts(rows)
+
+    summary = "".join(
+        [
+            '<div class="metric"><span class="metric-value" data-count="total">'
+            f'{counts["total"]}</span><span class="metric-label">总数</span></div>',
+            '<div class="metric"><span class="metric-value" data-count="strong">'
+            f'{counts["strong"]}</span><span class="metric-label">强匹配</span></div>',
+            '<div class="metric"><span class="metric-value" data-count="good">'
+            f'{counts["good"]}</span><span class="metric-label">较匹配</span></div>',
+            '<div class="metric"><span class="metric-value" data-count="fair">'
+            f'{counts["fair"]}</span><span class="metric-label">一般匹配</span></div>',
+            '<div class="metric"><span class="metric-value" data-count="weak">'
+            f'{counts["weak"]}</span><span class="metric-label">匹配较弱</span></div>',
+        ]
+    )
+
+    if rows:
+        cards: list[str] = []
+        for row in rows:
+            title = html.escape(str(row["title"]))
+            company = html.escape(str(row["company"]))
+            city = html.escape(str(row["city"]))
+            salary = html.escape(str(row["salary_text"]))
+            score = html.escape(str(row["score"]))
+            verdict_raw = str(row["verdict"])
+            verdict_label = html.escape(
+                _VERDICT_LABELS.get(verdict_raw, verdict_raw)
+            )
+            matched = "、".join(
+                html.escape(str(item)) for item in row["matched_skills"]
+            ) or "—"
+            missing = "、".join(
+                html.escape(str(item)) for item in row["missing_skills"]
+            ) or "—"
+            reason = html.escape(str(row["reason"])) or "—"
+            meta_parts = [part for part in (company, city, salary) if part]
+            meta = " · ".join(meta_parts) if meta_parts else "—"
+            cards.append(
+                '<article class="card">'
+                '<div class="card-head">'
+                f'<h2 class="job-title">{title}</h2>'
+                f'<span class="score">{score}</span>'
+                "</div>"
+                f'<p class="meta">{meta}</p>'
+                f'<span class="verdict" data-verdict="{html.escape(verdict_raw)}">'
+                f"{verdict_label}</span>"
+                '<dl class="details">'
+                f"<dt>匹配技能</dt><dd>{matched}</dd>"
+                f"<dt>缺失技能</dt><dd>{missing}</dd>"
+                f"<dt>推荐理由</dt><dd>{reason}</dd>"
+                "</dl>"
+                "</article>"
+            )
+        body = f'<div class="cards">{"".join(cards)}</div>'
+    else:
+        body = '<p class="empty">暂无匹配记录。</p>'
+
+    return (
+        "<!DOCTYPE html>"
+        '<html lang="zh-CN">'
+        "<head>"
+        '<meta charset="utf-8" />'
+        '<meta name="viewport" content="width=device-width, initial-scale=1" />'
+        "<title>JobPilot 匹配报告</title>"
+        f"<style>{_REPORT_CSS}</style>"
+        "</head>"
+        "<body>"
+        '<main class="wrap">'
+        '<header class="report-head">'
+        "<h1>JobPilot 匹配报告</h1>"
+        f'<p class="generated">生成时间（UTC）：{html.escape(generated)}</p>'
+        "</header>"
+        f'<section class="summary">{summary}</section>'
+        f"{body}"
+        "<footer>本报告由 JobPilot 自动生成，仅供本人参考。</footer>"
+        "</main>"
+        "</body>"
+        "</html>"
+    )
+
+
 def _export_response(
     kind: str, fmt: str, rows: list[dict[str, Any]]
 ) -> Response:
@@ -264,6 +482,23 @@ def export_matches_data(
     """Download the caller's match reports as CSV or JSON (newest first)."""
     _ensure_format(format)
     return _export_response("matches", format, _match_rows(session, current_user.id))
+
+
+@router.get("/export/matches/report")
+def export_matches_report(
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> Response:
+    """Download the caller's match reports as a standalone HTML report."""
+    rows = _match_report_rows(session, current_user.id)
+    return Response(
+        content=_render_match_report_html(rows),
+        media_type=_HTML_MEDIA_TYPE,
+        headers={
+            **_attachment("jobpilot-match-report.html"),
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.get("/export/applications")
