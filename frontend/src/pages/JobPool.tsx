@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { prepareApplication } from "../api/applications";
+import NotificationBell from "../components/NotificationBell";
 import Marquee from "../fx/Marquee";
 import Reveal from "../fx/Reveal";
 import Icon from "../ui/Icon";
@@ -1358,6 +1359,7 @@ export default function JobPool() {
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <NotificationBell />
             <Link to="/applications" className="jp-navlink">
               投递看板
             </Link>

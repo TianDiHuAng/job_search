@@ -24,6 +24,7 @@ import {
   type ApplicationPrepareResult,
 } from "../api/applications";
 import { Brand } from "../components/Brand";
+import NotificationBell from "../components/NotificationBell";
 import Reveal from "../fx/Reveal";
 import TiltCard from "../fx/TiltCard";
 import Icon from "../ui/Icon";
@@ -365,6 +366,7 @@ export default function Applications() {
             </span>
           </div>
           <div className="flex items-center gap-2">
+            <NotificationBell />
             <Link to="/jobs" className="jp-navlink">
               <Icon name="jobs" size={15} className="mr-1.5" />
               岗位池

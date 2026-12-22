@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 
 import api, { downloadResume, type ResumeExportFormat } from "../api/client";
 import { Brand } from "../components/Brand";
+import NotificationBell from "../components/NotificationBell";
 import Reveal from "../fx/Reveal";
 import ResumeForm from "../editor/ResumeForm";
 import {
@@ -230,6 +231,7 @@ export default function ResumeEditor() {
             <Brand />
           </Link>
           <div className="flex flex-wrap items-center justify-end gap-2">
+            <NotificationBell />
             <div
               className="flex flex-wrap items-center gap-1.5"
               role="group"

@@ -4,6 +4,7 @@ import { Link, useNavigate } from "react-router-dom";
 import api from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { Brand } from "../components/Brand";
+import NotificationBell from "../components/NotificationBell";
 import WorkspaceOverview from "../components/WorkspaceOverview";
 import Marquee from "../fx/Marquee";
 import Reveal from "../fx/Reveal";
@@ -145,6 +146,7 @@ export default function ResumeList() {
           </Link>
           <div className="flex flex-wrap items-center justify-end gap-1.5">
             <span className="jp-chip mr-1 hidden sm:inline-flex">{user?.email}</span>
+            <NotificationBell />
             <Link to="/jobs" className="jp-navlink">
               <Icon name="jobs" size={15} className="mr-1.5" />
               岗位池

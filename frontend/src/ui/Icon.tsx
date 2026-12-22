@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  Bell,
   Briefcase,
   Check,
   ChevronDown,
@@ -30,6 +31,7 @@ import {
 const ICONS = {
   resume: FileText,
   jobs: Briefcase,
+  bell: Bell,
   board: LayoutDashboard,
   settings: Settings,
   search: Search,

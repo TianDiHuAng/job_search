@@ -207,6 +207,11 @@ test("moves a card between columns via drag and drop with an optimistic update",
   await renderPage();
   expect(byTestId("column-saved")!.textContent).toContain("Python Engineer");
 
+  // Baseline includes the header notification bell's own applications read.
+  const applicationsGets = () =>
+    mocks.get.mock.calls.filter(([url]) => url === "/applications").length;
+  const getsBeforeDrop = applicationsGets();
+
   const dataTransfer = dataTransferStub();
   await act(async () => {
     fireEvent.dragStart(byTestId("card-1")!, { dataTransfer });
@@ -225,8 +230,7 @@ test("moves a card between columns via drag and drop with an optimistic update",
     "Python Engineer",
   );
   // No forced reload/flash after a successful drop.
-  const getCalls = mocks.get.mock.calls.filter(([url]) => url === "/applications");
-  expect(getCalls.length).toBe(1);
+  expect(applicationsGets()).toBe(getsBeforeDrop);
 });
 
 test("reverts a dragged card to its previous column when the update fails", async () => {

@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import api from "../api/client";
 import ThemePicker from "../theme/ThemePicker";
 import { Brand } from "../components/Brand";
+import NotificationBell from "../components/NotificationBell";
 import Reveal from "../fx/Reveal";
 
 /** Shape of `GET/PUT /api/settings/llm` (key is only ever returned masked). */
@@ -128,9 +129,12 @@ export default function Settings() {
               LLM 设置
             </span>
           </div>
-          <Link to="/" className="jp-navlink">
-            ← 返回列表
-          </Link>
+          <div className="flex items-center gap-2">
+            <NotificationBell />
+            <Link to="/" className="jp-navlink">
+              ← 返回列表
+            </Link>
+          </div>
         </div>
       </header>
 
