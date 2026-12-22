@@ -15,6 +15,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { prepareApplication } from "../api/applications";
 import ExportControls from "../components/ExportControls";
 import JobCompareDialog from "../components/JobCompareDialog";
+import JobDetailDialog from "../components/JobDetailDialog";
 import NotificationBell from "../components/NotificationBell";
 import Marquee from "../fx/Marquee";
 import Reveal from "../fx/Reveal";
@@ -831,6 +832,8 @@ export default function JobPool() {
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
   const [useLlm, setUseLlm] = useState(false);
   const [detailJobId, setDetailJobId] = useState<number | null>(null);
+  // Full job-detail drawer target; null when the dialog is closed.
+  const [detailJob, setDetailJob] = useState<Job | null>(null);
   // Side-by-side comparison of 2–4 selected jobs; closing keeps the selection.
   const [compareOpen, setCompareOpen] = useState(false);
 
@@ -1580,6 +1583,14 @@ export default function JobPool() {
                 <div className="flex flex-wrap items-center gap-2 lg:justify-end">
                   <button
                     type="button"
+                    onClick={() => setDetailJob(job)}
+                    data-testid={`job-detail-${job.id}`}
+                    className="jp-btn jp-btn-ghost jp-btn-sm"
+                  >
+                    资料
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => void handleMatch(job)}
                     disabled={Boolean(matchBusy[job.id])}
                     className="jp-btn jp-btn-ghost jp-btn-sm"
@@ -2227,6 +2238,10 @@ export default function JobPool() {
           reports={matches}
           onClose={() => setCompareOpen(false)}
         />
+      ) : null}
+
+      {detailJob ? (
+        <JobDetailDialog job={detailJob} onClose={() => setDetailJob(null)} />
       ) : null}
     </div>
   );

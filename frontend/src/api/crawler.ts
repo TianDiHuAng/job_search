@@ -131,6 +131,8 @@ export interface Job {
   degree_level: string | null;
   tags: string[];
   jd: string | null;
+  /** Optional enriched detail block (contact, address, benefits, company meta). */
+  detail?: Record<string, unknown> | null;
   source: string | null;
   crawled_at: string;
   created_at: string;

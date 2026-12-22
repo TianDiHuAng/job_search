@@ -1708,6 +1708,76 @@ test("disables the compare button outside the 2–4 selection range", async () =
 // Data export controls (jobs / matches)
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Job detail drawer
+// ---------------------------------------------------------------------------
+
+test("opens the job detail dialog with JD, company, contact and address, then closes with Escape", async () => {
+  installApi({
+    jobsPage: pageWithJobs([
+      makeJob({
+        id: 1,
+        jd: "负责后端服务开发\n参与架构设计与性能优化",
+        company_info: "Acme 是一家专注效率工具的科技公司。",
+        detail: {
+          contact_name: "张三",
+          contact_title: "HR",
+          address: "上海市浦东新区世纪大道 100 号",
+          benefits: ["五险一金", "带薪年假"],
+          company_industry: "互联网",
+          company_scale: "500-999人",
+          company_stage: "C轮",
+        },
+      }),
+    ]),
+  });
+
+  await renderPage();
+
+  await act(async () => {
+    container
+      .querySelector<HTMLButtonElement>('[data-testid="job-detail-1"]')!
+      .click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  const dialog = container.querySelector('[role="dialog"]');
+  expect(dialog).not.toBeNull();
+  const text = dialog!.textContent ?? "";
+  expect(text).toContain("负责后端服务开发");
+  expect(text).toContain("参与架构设计与性能优化");
+  expect(text).toContain("Acme 是一家专注效率工具的科技公司。");
+  expect(text).toContain("张三");
+  expect(text).toContain("上海市浦东新区世纪大道 100 号");
+  expect(text).toContain("五险一金");
+
+  await act(async () => {
+    fireEvent.keyDown(document, { key: "Escape" });
+    await Promise.resolve();
+  });
+  await flush();
+  expect(container.querySelector('[role="dialog"]')).toBeNull();
+});
+
+test("shows 暂无更多详情 in the job detail dialog when no extra info exists", async () => {
+  installApi({ jobsPage: pageWithJobs([makeJob({ id: 1 })]) });
+
+  await renderPage();
+
+  await act(async () => {
+    container
+      .querySelector<HTMLButtonElement>('[data-testid="job-detail-1"]')!
+      .click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  const dialog = container.querySelector('[role="dialog"]');
+  expect(dialog).not.toBeNull();
+  expect(dialog!.textContent).toContain("暂无更多详情");
+});
+
 test("exports jobs and matches through the download helper", async () => {
   installApi({ jobsPage: pageWithJobs([makeJob({ id: 1 })]) });
   mocks.downloadExportData.mockResolvedValue("jobpilot-jobs.csv");
