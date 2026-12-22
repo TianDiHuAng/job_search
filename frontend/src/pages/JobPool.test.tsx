@@ -1408,3 +1408,141 @@ test("deletes a saved view from storage and the UI", async () => {
   expect(storedViews()).toHaveLength(0);
   expect(container.textContent).not.toContain("上海 Go");
 });
+
+// ---------------------------------------------------------------------------
+// M11 batch selection + "match selected"
+// ---------------------------------------------------------------------------
+
+test("matches only the selected jobs and clears the selection", async () => {
+  installApi({
+    jobsPage: pageWithJobs([
+      makeJob({ id: 1 }),
+      makeJob({ id: 2 }),
+      makeJob({ id: 3 }),
+    ]),
+  });
+  mocks.post.mockImplementation(async (url: string) => {
+    if (url === "/match/batch") {
+      return { data: { matched: 2, skipped: 0, report_ids: [51, 52] } };
+    }
+    return { data: {} };
+  });
+
+  await renderPage();
+
+  await act(async () => {
+    fireEvent.click(
+      container.querySelector<HTMLInputElement>('[data-testid="select-job-1"]')!,
+    );
+    fireEvent.click(
+      container.querySelector<HTMLInputElement>('[data-testid="select-job-2"]')!,
+    );
+    await Promise.resolve();
+  });
+  await flush();
+
+  // Count text reflects the two checked jobs.
+  expect(container.textContent).toContain("已选 2 个");
+
+  await act(async () => {
+    button("匹配所选（2）").click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(mocks.post).toHaveBeenCalledWith(
+    "/match/batch",
+    expect.objectContaining({ job_ids: [1, 2], use_llm: false }),
+  );
+
+  // Selection is cleared after a successful match, so the count text is gone.
+  expect(container.textContent).not.toContain("已选 2 个");
+  expect(
+    container.querySelector<HTMLInputElement>('[data-testid="select-job-1"]')?.checked,
+  ).toBe(false);
+});
+
+test("全选当前页 selects every visible job id", async () => {
+  installApi({
+    jobsPage: pageWithJobs([
+      makeJob({ id: 1 }),
+      makeJob({ id: 2 }),
+      makeJob({ id: 3 }),
+    ]),
+  });
+
+  await renderPage();
+
+  const selectAll = container.querySelector<HTMLInputElement>(
+    'input[aria-label="全选当前页"]',
+  );
+  expect(selectAll).not.toBeNull();
+
+  await act(async () => {
+    fireEvent.click(selectAll!);
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(container.textContent).toContain("已选 3 个");
+  for (const id of [1, 2, 3]) {
+    expect(
+      container.querySelector<HTMLInputElement>(`[data-testid="select-job-${id}"]`)
+        ?.checked,
+    ).toBe(true);
+  }
+});
+
+test("clears the selection when filters or the page change", async () => {
+  installApi({
+    jobsPage: {
+      items: [makeJob({ id: 1 }), makeJob({ id: 2 })],
+      total: 25,
+      limit: 10,
+      offset: 0,
+    },
+  });
+
+  await renderPage();
+
+  // Select a job, then change page — selection is dropped.
+  await act(async () => {
+    fireEvent.click(
+      container.querySelector<HTMLInputElement>('[data-testid="select-job-1"]')!,
+    );
+    await Promise.resolve();
+  });
+  await flush();
+  expect(container.textContent).toContain("已选 1 个");
+
+  await act(async () => {
+    button("下一页").click();
+    await Promise.resolve();
+  });
+  await flush();
+  expect(container.textContent).not.toContain("已选 1 个");
+
+  // Select again, then apply a filter — selection is dropped.
+  await act(async () => {
+    fireEvent.click(
+      container.querySelector<HTMLInputElement>('[data-testid="select-job-2"]')!,
+    );
+    await Promise.resolve();
+  });
+  await flush();
+  expect(container.textContent).toContain("已选 1 个");
+
+  act(() => {
+    fireEvent.change(inputByLabel("岗位关键词"), { target: { value: "Go" } });
+  });
+  await act(async () => {
+    button("筛选").click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(container.textContent).not.toContain("已选 1 个");
+  expect(
+    container.querySelector<HTMLInputElement>('[data-testid="select-job-2"]')?.checked,
+  ).toBe(false);
+});

@@ -815,12 +815,18 @@ export default function JobPool() {
   const [viewName, setViewName] = useState("");
   const viewPopoverRef = useRef<HTMLDivElement | null>(null);
   const viewToggleRef = useRef<HTMLButtonElement | null>(null);
+  const selectAllRef = useRef<HTMLInputElement | null>(null);
 
   // M4 matching: latest report per job id, per-job busy flags, and UI state.
   const [matches, setMatches] = useState<Record<number, MatchReport>>({});
   const [matchBusy, setMatchBusy] = useState<Record<number, boolean>>({});
   const [prepareBusy, setPrepareBusy] = useState<Record<number, boolean>>({});
   const [batchBusy, setBatchBusy] = useState(false);
+  const [batchSelectedBusy, setBatchSelectedBusy] = useState(false);
+  // Jobs checked for a "match only selected" batch run. Cleared whenever the
+  // visible job list is replaced (new filter/page/site) so a stale selection can
+  // never match jobs that are no longer on screen.
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
   const [useLlm, setUseLlm] = useState(false);
   const [detailJobId, setDetailJobId] = useState<number | null>(null);
 
@@ -872,6 +878,9 @@ export default function JobPool() {
         });
         setJobsPage(page);
         setOffset(nextOffset);
+        // A freshly loaded page replaces the visible set: drop any selection so
+        // it cannot leak across filters, pages, or sites.
+        setSelectedIds(new Set());
         setError((prev) => (prev === JOBS_LOAD_ERROR ? null : prev));
         void refreshMatches();
       } catch {
@@ -1128,6 +1137,54 @@ export default function JobPool() {
     }
   }
 
+  /** Toggle one job's selection state. */
+  function toggleSelect(jobId: number, checked: boolean) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(jobId);
+      else next.delete(jobId);
+      return next;
+    });
+  }
+
+  /** Select or clear every job id on the current page. */
+  function toggleSelectAll(checked: boolean) {
+    const pageIds = (jobsPage?.items ?? []).map((job) => job.id);
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) {
+        for (const id of pageIds) next.add(id);
+      } else {
+        for (const id of pageIds) next.delete(id);
+      }
+      return next;
+    });
+  }
+
+  /**
+   * "匹配所选（N）": batch-match only the checked jobs. Sends just the explicit
+   * ids (no filters/limit), then clears the selection and refreshes badges.
+   */
+  async function handleBatchMatchSelected() {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    setBatchSelectedBusy(true);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      await batchMatch({ job_ids: ids, use_llm: useLlm });
+      await refreshMatches();
+      push(`已匹配 ${ids.length} 个岗位`, "success");
+      setSelectedIds(new Set());
+    } catch (reason) {
+      const message = errorMessage(reason, "批量匹配失败，请稍后重试。");
+      setError(message);
+      push(message, "error");
+    } finally {
+      setBatchSelectedBusy(false);
+    }
+  }
+
   async function handleTaskAction(action: "pause" | "resume" | "cancel") {
     if (!task) return;
     setActionBusy(true);
@@ -1349,6 +1406,23 @@ export default function JobPool() {
     SESSION_STATUS_LABELS[selectedSession?.status ?? "needs_login"] ?? "未知";
   const sessionReady = selectedSession?.status === "ready";
 
+  // Selection-derived state for the current page's select-all control.
+  const pageItems = jobsPage?.items ?? [];
+  const pageIds = pageItems.map((job) => job.id);
+  const selectedOnPageCount = pageIds.filter((id) => selectedIds.has(id)).length;
+  const allSelectedOnPage =
+    pageIds.length > 0 && selectedOnPageCount === pageIds.length;
+  const someSelectedOnPage =
+    selectedOnPageCount > 0 && !allSelectedOnPage;
+  const selectedCount = selectedIds.size;
+
+  // Reflect a partial page selection as the native tri-state on the checkbox.
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someSelectedOnPage;
+    }
+  }, [someSelectedOnPage, allSelectedOnPage, pageIds.length]);
+
   /**
    * Consume a one-shot `intent` query param set by the command palette. Each
    * intent runs at most once per navigation, only after the data it depends on
@@ -1422,6 +1496,16 @@ export default function JobPool() {
             }`}
           >
             <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:gap-8">
+              <label className="flex shrink-0 items-center self-start lg:self-center">
+                <input
+                  type="checkbox"
+                  aria-label={`选择岗位:${job.title}`}
+                  data-testid={`select-job-${job.id}`}
+                  checked={selectedIds.has(job.id)}
+                  onChange={(event) => toggleSelect(job.id, event.target.checked)}
+                  className="h-4 w-4 rounded border-hairline accent-primary"
+                />
+              </label>
               <div className="jp-index hidden shrink-0 lg:block" aria-hidden>
                 {indexLabel}
               </div>
@@ -1874,6 +1958,18 @@ export default function JobPool() {
                 />
                 使用 LLM 增强
               </label>
+              <label className="flex items-center gap-2 rounded-xl border border-hairline jp-inset px-3 py-2 text-sm text-fg">
+                <input
+                  ref={selectAllRef}
+                  aria-label="全选当前页"
+                  type="checkbox"
+                  checked={allSelectedOnPage}
+                  onChange={(event) => toggleSelectAll(event.target.checked)}
+                  disabled={pageItems.length === 0}
+                  className="h-4 w-4 rounded border-hairline accent-primary"
+                />
+                全选当前页
+              </label>
               <button
                 type="button"
                 onClick={() => void handleBatchMatch()}
@@ -1883,6 +1979,24 @@ export default function JobPool() {
                 <Icon name="sparkles" size={15} />
                 {batchBusy ? "批量匹配中…" : "批量匹配"}
               </button>
+              {selectedCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => void handleBatchMatchSelected()}
+                  disabled={batchSelectedBusy}
+                  className="jp-btn jp-btn-ghost jp-btn-sm"
+                >
+                  {batchSelectedBusy ? "匹配中…" : `匹配所选（${selectedCount}）`}
+                </button>
+              ) : null}
+              {selectedCount > 0 ? (
+                <span
+                  data-testid="selected-count"
+                  className="text-sm font-medium text-primary"
+                >
+                  已选 {selectedCount} 个
+                </span>
+              ) : null}
               <span className="text-sm font-medium text-muted">共 {total} 个岗位</span>
             </div>
           </div>
