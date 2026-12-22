@@ -24,6 +24,7 @@ import {
   type ApplicationPrepareResult,
 } from "../api/applications";
 import { Brand } from "../components/Brand";
+import ExportControls from "../components/ExportControls";
 import NotificationBell from "../components/NotificationBell";
 import Reveal from "../fx/Reveal";
 import TiltCard from "../fx/TiltCard";
@@ -365,7 +366,8 @@ export default function Applications() {
               投递看板
             </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <ExportControls kind="applications" label="导出投递" />
             <NotificationBell />
             <Link to="/jobs" className="jp-navlink">
               <Icon name="jobs" size={15} className="mr-1.5" />

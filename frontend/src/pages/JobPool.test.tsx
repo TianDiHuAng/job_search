@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   put: vi.fn(),
   del: vi.fn(),
   fetch: vi.fn(),
+  downloadExportData: vi.fn(),
 }));
 
 const appMocks = vi.hoisted(() => ({
@@ -27,6 +28,7 @@ const appMocks = vi.hoisted(() => ({
 vi.mock("../api/client", () => ({
   default: { get: mocks.get, post: mocks.post, put: mocks.put, delete: mocks.del },
   getStoredToken: () => "test-token",
+  downloadExportData: mocks.downloadExportData,
 }));
 
 vi.mock("../api/applications", () => ({
@@ -291,6 +293,7 @@ beforeEach(() => {
   mocks.put.mockReset();
   mocks.del.mockReset();
   mocks.fetch.mockReset();
+  mocks.downloadExportData.mockReset();
   appMocks.prepareApplication.mockReset();
   vi.stubGlobal("fetch", mocks.fetch);
   installApi();
@@ -1699,4 +1702,33 @@ test("disables the compare button outside the 2–4 selection range", async () =
   });
   await flush();
   expect(container.querySelector('[role="dialog"]')).toBeNull();
+});
+
+// ---------------------------------------------------------------------------
+// Data export controls (jobs / matches)
+// ---------------------------------------------------------------------------
+
+test("exports jobs and matches through the download helper", async () => {
+  installApi({ jobsPage: pageWithJobs([makeJob({ id: 1 })]) });
+  mocks.downloadExportData.mockResolvedValue("jobpilot-jobs.csv");
+
+  await renderPage();
+
+  await act(async () => {
+    container
+      .querySelector<HTMLButtonElement>('[data-testid="export-jobs-csv"]')!
+      .click();
+    await Promise.resolve();
+  });
+  await flush();
+  expect(mocks.downloadExportData).toHaveBeenCalledWith("jobs", "csv");
+
+  await act(async () => {
+    container
+      .querySelector<HTMLButtonElement>('[data-testid="export-matches-json"]')!
+      .click();
+    await Promise.resolve();
+  });
+  await flush();
+  expect(mocks.downloadExportData).toHaveBeenCalledWith("matches", "json");
 });

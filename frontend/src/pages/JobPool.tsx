@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { prepareApplication } from "../api/applications";
+import ExportControls from "../components/ExportControls";
 import JobCompareDialog from "../components/JobCompareDialog";
 import NotificationBell from "../components/NotificationBell";
 import Marquee from "../fx/Marquee";
@@ -2029,6 +2030,8 @@ export default function JobPool() {
                 </span>
               ) : null}
               <span className="text-sm font-medium text-muted">共 {total} 个岗位</span>
+              <ExportControls kind="jobs" label="导出岗位" />
+              <ExportControls kind="matches" label="导出匹配" />
             </div>
           </div>
 

@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   post: vi.fn(),
   patch: vi.fn(),
   del: vi.fn(),
+  downloadExportData: vi.fn(),
 }));
 
 vi.mock("../api/client", () => ({
@@ -26,6 +27,7 @@ vi.mock("../api/client", () => ({
     patch: mocks.patch,
     delete: mocks.del,
   },
+  downloadExportData: mocks.downloadExportData,
 }));
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =
@@ -118,6 +120,7 @@ beforeEach(() => {
   mocks.post.mockReset();
   mocks.patch.mockReset();
   mocks.del.mockReset();
+  mocks.downloadExportData.mockReset();
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -544,4 +547,27 @@ test("renders a job title containing markup as text, never HTML", async () => {
     "Senior <img src=x onerror=alert(1)> Engineer",
   );
   expect(container.querySelector("img")).toBeNull();
+});
+
+test("exports applications as CSV/JSON through the download helper", async () => {
+  serveApplications([makeApplication({ id: 1, status: "saved" })]);
+  mocks.downloadExportData.mockResolvedValue("jobpilot-applications.csv");
+
+  await renderPage();
+
+  await act(async () => {
+    byTestId<HTMLButtonElement>("export-applications-csv")!.click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(mocks.downloadExportData).toHaveBeenCalledWith("applications", "csv");
+
+  await act(async () => {
+    byTestId<HTMLButtonElement>("export-applications-json")!.click();
+    await Promise.resolve();
+  });
+  await flush();
+
+  expect(mocks.downloadExportData).toHaveBeenCalledWith("applications", "json");
 });

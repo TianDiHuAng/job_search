@@ -62,6 +62,12 @@ api.interceptors.response.use(
 /** The four export formats exposed by the backend. */
 export type ResumeExportFormat = "pdf" | "docx" | "md" | "json";
 
+/** The three user-scoped data kinds the backend can export. */
+export type ExportDataKind = "jobs" | "matches" | "applications";
+
+/** The two data-export formats. */
+export type ExportDataFormat = "csv" | "json";
+
 /**
  * Pull a filename out of a `Content-Disposition` header, falling back when it
  * is missing or unparseable. Exported for unit testing.
@@ -121,6 +127,29 @@ export async function downloadResume(
     responseType: "blob",
   });
   const fallback = `resume-${id}.${fmt}`;
+  const filename = filenameFromDisposition(
+    response.headers?.["content-disposition"],
+    fallback,
+  );
+  triggerBlobDownload(response.data as Blob, filename);
+  return filename;
+}
+
+/**
+ * Download one of the caller's data exports (jobs / matches / applications) as
+ * CSV or JSON. Like {@link downloadResume}, the authenticated request must go
+ * through the shared axios client with `responseType: "blob"` so the bearer
+ * header is attached, then the blob is saved via a temporary object URL.
+ * Returns the filename taken from `Content-Disposition` (or a stable fallback).
+ */
+export async function downloadExportData(
+  kind: ExportDataKind,
+  format: ExportDataFormat,
+): Promise<string> {
+  const response = await api.get(`/export/${kind}?format=${format}`, {
+    responseType: "blob",
+  });
+  const fallback = `jobpilot-${kind}.${format}`;
   const filename = filenameFromDisposition(
     response.headers?.["content-disposition"],
     fallback,

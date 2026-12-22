@@ -20,7 +20,11 @@ vi.mock("axios", () => ({
   },
 }));
 
-import { downloadResume, filenameFromDisposition } from "./client";
+import {
+  downloadExportData,
+  downloadResume,
+  filenameFromDisposition,
+} from "./client";
 
 beforeEach(() => {
   hoisted.get.mockReset();
@@ -60,6 +64,36 @@ test("downloadResume fetches an authenticated blob and triggers a download", asy
   expect(createObjectURL).toHaveBeenCalledWith(blob);
   expect(click).toHaveBeenCalledTimes(1);
   expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock");
+
+  click.mockRestore();
+});
+
+test("downloadExportData fetches a blob and returns the disposition filename", async () => {
+  const blob = new Blob(["id,title\n1,Engineer\n"], { type: "text/csv" });
+  hoisted.get.mockResolvedValue({
+    data: blob,
+    headers: {
+      "content-disposition": 'attachment; filename="jobpilot-jobs.csv"',
+    },
+  });
+
+  const createObjectURL = vi.fn(() => "blob:export");
+  const revokeObjectURL = vi.fn();
+  (URL as unknown as { createObjectURL: unknown }).createObjectURL = createObjectURL;
+  (URL as unknown as { revokeObjectURL: unknown }).revokeObjectURL = revokeObjectURL;
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => {});
+
+  const name = await downloadExportData("jobs", "csv");
+
+  expect(hoisted.get).toHaveBeenCalledWith("/export/jobs?format=csv", {
+    responseType: "blob",
+  });
+  expect(name).toBe("jobpilot-jobs.csv");
+  expect(createObjectURL).toHaveBeenCalledWith(blob);
+  expect(click).toHaveBeenCalledTimes(1);
+  expect(revokeObjectURL).toHaveBeenCalledWith("blob:export");
 
   click.mockRestore();
 });
