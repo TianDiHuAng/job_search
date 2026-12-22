@@ -183,12 +183,18 @@ def _extract_pdf(content: bytes) -> str:
     if len(text.strip()) >= _PDF_OCR_TEXT_THRESHOLD:
         return text
 
-    # Little or no embedded text: likely a scanned PDF. Try optional OCR.
+    # Little or no embedded text: likely a scanned PDF. Try optional OCR, but
+    # never discard real (if brief) embedded text just because OCR is missing.
     try:
-        return ocr_pdf_bytes(content)
+        ocr_text = ocr_pdf_bytes(content)
+        return ocr_text or text
     except OcrUnavailable:
+        if text.strip():
+            return text
         raise ResumeTextExtractionError(
             "PDF 中没有可提取文本，可能是扫描件；当前环境未启用 OCR"
         ) from None
     except Exception as exc:
+        if text.strip():
+            return text
         raise ResumeTextExtractionError("扫描件识别失败，请上传清晰文件") from exc
