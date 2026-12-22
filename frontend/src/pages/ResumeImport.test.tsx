@@ -49,6 +49,12 @@ function textInput(placeholder: string): HTMLInputElement {
   return input;
 }
 
+function textArea(placeholder: string): HTMLTextAreaElement {
+  const area = container.querySelector<HTMLTextAreaElement>(`textarea[placeholder="${placeholder}"]`);
+  if (!area) throw new Error(`找不到文本域：${placeholder}`);
+  return area;
+}
+
 function button(text: string): HTMLButtonElement {
   const result = Array.from(container.querySelectorAll("button")).find((item) => item.textContent === text);
   if (!result) throw new Error(`找不到按钮：${text}`);
@@ -122,12 +128,13 @@ test("selects a supported file, parses it, and previews extracted resume details
   const file = await selectFile();
   await parseSelectedFile(file);
 
-  expect(container.textContent).toContain("张三");
-  expect(container.textContent).toContain("zhang@example.com");
+  expect(textInput("姓名").value).toBe("张三");
+  expect(textInput("邮箱").value).toBe("zhang@example.com");
   expect(container.textContent).toContain("工作经历：1");
   expect(container.textContent).toContain("教育经历：1");
   expect(container.textContent).toContain("技能：2");
   expect(container.textContent).toContain("工作经历日期不完整");
+  expect(container.textContent).toContain("1 条提示");
 });
 
 test("edits the proposed name then confirms creation and navigates to the editor", async () => {
@@ -174,4 +181,104 @@ test("shows the parse error returned by the server", async () => {
   });
 
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("文件内容无法读取，请确认文件未损坏。");
+});
+
+const FULL_DATA: ResumeData = {
+  basics: {
+    name: "李四",
+    headline: "前端工程师",
+    email: "li@example.com",
+    phone: "13800000000",
+    location: "北京",
+  },
+  summary: "三年前端经验",
+  work: [{ name: "示例公司", position: "前端工程师" }],
+  education: [{ institution: "示例大学" }],
+  projects: [],
+  skills: [{ name: "React" }, { name: "TypeScript" }],
+  awards: [],
+  languages: [],
+};
+
+const PARTIAL_DATA: ResumeData = {
+  basics: {
+    name: "王五",
+    headline: "",
+    email: "",
+    phone: "",
+    location: "",
+  },
+  summary: "",
+  work: [],
+  education: [],
+  projects: [],
+  skills: [],
+  awards: [],
+  languages: [],
+};
+
+async function parseWith(data: ResumeData, warnings: string[]) {
+  mocks.post.mockResolvedValueOnce({ data: { name: data.basics.name || "候选人", data, warnings } });
+  await act(async () => {
+    button("开始解析").click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+test("full data scores 100 with a green bar and no missing chips", async () => {
+  await renderResumeList();
+  await selectFile();
+  await parseWith(FULL_DATA, []);
+
+  expect(container.querySelector('[data-testid="parse-quality-score"]')?.textContent).toBe("100");
+  const fill = container.querySelector('[data-testid="parse-quality-fill"]');
+  expect(fill?.className).toContain("bg-success");
+  expect(container.querySelector('[data-testid="parse-quality-missing"]')).toBeNull();
+  expect(container.textContent).not.toContain("缺失字段");
+});
+
+test("partial data scores lower and lists the missing fields", async () => {
+  await renderResumeList();
+  await selectFile();
+  await parseWith(PARTIAL_DATA, []);
+
+  const score = Number(container.querySelector('[data-testid="parse-quality-score"]')?.textContent);
+  expect(score).toBeLessThan(100);
+  const fill = container.querySelector('[data-testid="parse-quality-fill"]');
+  expect(fill?.className).toContain("bg-danger");
+
+  const missing = container.querySelector('[data-testid="parse-quality-missing"]');
+  expect(missing?.textContent).toContain("求职意向");
+  expect(missing?.textContent).toContain("邮箱");
+  expect(missing?.textContent).toContain("电话");
+  expect(missing?.textContent).toContain("所在地");
+  expect(missing?.textContent).toContain("个人简介");
+  expect(missing?.textContent).toContain("工作经历");
+  expect(missing?.textContent).toContain("教育经历");
+  expect(missing?.textContent).toContain("技能");
+  expect(missing?.textContent).not.toContain("姓名");
+});
+
+test("editing the 姓名 field updates the confirm payload", async () => {
+  await renderResumeList();
+  await selectFile();
+  await parseWith(PARSED_DATA, ["工作经历日期不完整"]);
+
+  act(() => fireEvent.change(textInput("姓名"), { target: { value: "张三丰" } }));
+  expect(textInput("姓名").value).toBe("张三丰");
+  expect(textArea("个人简介").value).toBe("五年产品经验");
+
+  mocks.post.mockResolvedValueOnce({ data: { id: 7 } });
+  await act(async () => {
+    button("确认创建").click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  expect(mocks.post).toHaveBeenLastCalledWith("/resumes", {
+    name: "张三",
+    data: { ...PARSED_DATA, basics: { ...PARSED_DATA.basics, name: "张三丰" } },
+  });
+  expect(container.querySelector('[data-testid="route-location"]')?.textContent).toBe("/resumes/7");
 });

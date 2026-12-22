@@ -10,7 +10,7 @@ import Marquee from "../fx/Marquee";
 import Reveal from "../fx/Reveal";
 import Icon from "../ui/Icon";
 import Skeleton from "../ui/Skeleton";
-import type { Resume, ResumeListItem, ResumeParseResult } from "../types/resume";
+import type { Resume, ResumeData, ResumeListItem, ResumeParseResult } from "../types/resume";
 
 function formatUpdatedAt(value: string): string {
   const parsed = new Date(value);
@@ -32,6 +32,90 @@ function templateLabel(id: string): string {
 
 /** Real capability labels reused as a thin editorial marquee rail. */
 const CAPABILITY_RAIL = ["简历解析", "岗位抓取", "智能匹配", "定制素材", "投递看板"];
+
+/** One completeness dimension of a parsed resume, weighted evenly. */
+interface QualityField {
+  key: string;
+  label: string;
+  isPresent: (data: ResumeData) => boolean;
+}
+
+const QUALITY_FIELDS: QualityField[] = [
+  { key: "name", label: "姓名", isPresent: (d) => Boolean(d.basics?.name?.trim()) },
+  { key: "headline", label: "求职意向", isPresent: (d) => Boolean(d.basics?.headline?.trim()) },
+  { key: "email", label: "邮箱", isPresent: (d) => Boolean(d.basics?.email?.trim()) },
+  { key: "phone", label: "电话", isPresent: (d) => Boolean(d.basics?.phone?.trim()) },
+  { key: "location", label: "所在地", isPresent: (d) => Boolean(d.basics?.location?.trim()) },
+  { key: "summary", label: "个人简介", isPresent: (d) => Boolean(d.summary?.trim()) },
+  { key: "work", label: "工作经历", isPresent: (d) => (d.work?.length ?? 0) > 0 },
+  { key: "education", label: "教育经历", isPresent: (d) => (d.education?.length ?? 0) > 0 },
+  { key: "skills", label: "技能", isPresent: (d) => (d.skills?.length ?? 0) > 0 },
+];
+
+interface QualityResult {
+  score: number;
+  missing: QualityField[];
+}
+
+/** 0–100 completeness score across the evenly weighted fields above. */
+export function computeParseQuality(data: ResumeData): QualityResult {
+  const missing = QUALITY_FIELDS.filter((field) => !field.isPresent(data));
+  const present = QUALITY_FIELDS.length - missing.length;
+  const score = Math.round((present / QUALITY_FIELDS.length) * 100);
+  return { score, missing };
+}
+
+type QualityTone = "success" | "warning" | "danger";
+
+function qualityTone(score: number): QualityTone {
+  if (score >= 80) return "success";
+  if (score >= 50) return "warning";
+  return "danger";
+}
+
+const QUALITY_TONE_STYLES: Record<QualityTone, { text: string; bar: string }> = {
+  success: { text: "text-success", bar: "bg-success" },
+  warning: { text: "text-warning", bar: "bg-warning" },
+  danger: { text: "text-danger", bar: "bg-danger" },
+};
+
+/** Parse quality badge: score, semantic progress bar, and missing-field chips. */
+function ParseQualityPanel({ data }: { data: ResumeData }) {
+  const { score, missing } = computeParseQuality(data);
+  const tone = QUALITY_TONE_STYLES[qualityTone(score)];
+  return (
+    <div className="rounded-2xl border border-hairline jp-inset p-4" data-testid="parse-quality">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-semibold uppercase tracking-[.12em] text-muted">解析质量</span>
+        <span className={`text-sm font-bold ${tone.text}`}>
+          <span data-testid="parse-quality-score">{score}</span> 分
+        </span>
+      </div>
+      <div
+        className="mt-2 h-2 w-full overflow-hidden rounded-full bg-hairline"
+        role="progressbar"
+        aria-label="解析质量"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={score}
+      >
+        <div
+          data-testid="parse-quality-fill"
+          className={`h-full rounded-full transition-all ${tone.bar}`}
+          style={{ width: `${score}%` }}
+        />
+      </div>
+      {missing.length > 0 ? (
+        <div className="mt-3 flex flex-wrap items-center gap-1.5" data-testid="parse-quality-missing">
+          <span className="text-xs text-muted">缺失字段：</span>
+          {missing.map((field) => (
+            <span key={field.key} className="jp-chip text-xs">{field.label}</span>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 export default function ResumeList() {
   const { user, logout } = useAuth();
@@ -135,6 +219,19 @@ export default function ResumeList() {
     setSelectedFile(null);
     setProposedName("");
     setError(null);
+  }
+
+  /** Keep the preview data as the source of truth so the import sends edits. */
+  function updateBasics(field: keyof ResumeData["basics"], value: string) {
+    setPreview((prev) =>
+      prev
+        ? { ...prev, data: { ...prev.data, basics: { ...prev.data.basics, [field]: value } } }
+        : prev,
+    );
+  }
+
+  function updateSummary(value: string) {
+    setPreview((prev) => (prev ? { ...prev, data: { ...prev.data, summary: value } } : prev));
   }
 
   return (
@@ -271,16 +368,75 @@ export default function ResumeList() {
                     className="jp-input mt-1 max-w-md"
                   />
                 </div>
+                <ParseQualityPanel data={preview.data} />
                 <div className="rounded-2xl border border-hairline jp-inset p-4 text-sm text-fg">
-                  <h3 className="font-display text-sm font-bold text-fg">识别结果预览</h3>
-                  <dl className="mt-2 grid gap-x-6 gap-y-1 sm:grid-cols-2">
-                    <div><dt className="inline text-muted">姓名：</dt><dd className="inline">{preview.data.basics.name || "未识别"}</dd></div>
-                    <div><dt className="inline text-muted">求职意向：</dt><dd className="inline">{preview.data.basics.headline || "未识别"}</dd></div>
-                    <div><dt className="inline text-muted">邮箱：</dt><dd className="inline">{preview.data.basics.email || "未识别"}</dd></div>
-                    <div><dt className="inline text-muted">电话：</dt><dd className="inline">{preview.data.basics.phone || "未识别"}</dd></div>
-                    <div><dt className="inline text-muted">所在地：</dt><dd className="inline">{preview.data.basics.location || "未识别"}</dd></div>
-                  </dl>
-                  <p className="mt-3 text-muted">{preview.data.summary || "未识别个人简介"}</p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-display text-sm font-bold text-fg">识别结果预览</h3>
+                    <span className="text-xs text-muted">导入前可直接修改关键字段</span>
+                  </div>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="import-basics-name" className="jp-label">姓名</label>
+                      <input
+                        id="import-basics-name"
+                        placeholder="姓名"
+                        className="jp-input"
+                        value={preview.data.basics?.name ?? ""}
+                        onChange={(event) => updateBasics("name", event.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="import-basics-headline" className="jp-label">求职意向</label>
+                      <input
+                        id="import-basics-headline"
+                        placeholder="求职意向"
+                        className="jp-input"
+                        value={preview.data.basics?.headline ?? ""}
+                        onChange={(event) => updateBasics("headline", event.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="import-basics-email" className="jp-label">邮箱</label>
+                      <input
+                        id="import-basics-email"
+                        placeholder="邮箱"
+                        className="jp-input"
+                        value={preview.data.basics?.email ?? ""}
+                        onChange={(event) => updateBasics("email", event.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="import-basics-phone" className="jp-label">电话</label>
+                      <input
+                        id="import-basics-phone"
+                        placeholder="电话"
+                        className="jp-input"
+                        value={preview.data.basics?.phone ?? ""}
+                        onChange={(event) => updateBasics("phone", event.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="import-basics-location" className="jp-label">所在地</label>
+                      <input
+                        id="import-basics-location"
+                        placeholder="所在地"
+                        className="jp-input"
+                        value={preview.data.basics?.location ?? ""}
+                        onChange={(event) => updateBasics("location", event.target.value)}
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label htmlFor="import-basics-summary" className="jp-label">个人简介</label>
+                      <textarea
+                        id="import-basics-summary"
+                        placeholder="个人简介"
+                        rows={3}
+                        className="jp-textarea"
+                        value={preview.data.summary ?? ""}
+                        onChange={(event) => updateSummary(event.target.value)}
+                      />
+                    </div>
+                  </div>
                   <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-muted">
                     <li>工作经历：{preview.data.work.length}</li>
                     <li>教育经历：{preview.data.education.length}</li>
@@ -292,7 +448,7 @@ export default function ResumeList() {
                 </div>
                 {preview.warnings.length > 0 ? (
                   <div className="rounded-2xl border border-warning/30 bg-warning/10 p-3 text-sm text-warning">
-                    <p className="font-medium">解析提示（不影响创建）</p>
+                    <p className="font-medium">解析提示（{preview.warnings.length} 条提示，不影响创建）</p>
                     <ul className="mt-1 list-disc pl-5">
                       {preview.warnings.map((warning, index) => <li key={`${warning}-${index}`}>{warning}</li>)}
                     </ul>
