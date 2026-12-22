@@ -321,6 +321,55 @@ def test_job_detail_is_user_scoped(api, auth, other, engine):
     assert api.get("/api/jobs/999", headers=auth).status_code == 404
 
 
+def test_job_out_includes_detail_only_when_raw_detail_is_a_dict(api, auth, engine):
+    user_id = _user_id(api, auth)
+    with Session(engine) as session:
+        with_detail = Job(
+            user_id=user_id,
+            site="boss",
+            external_id="detail-1",
+            url="https://www.zhipin.com/job_detail/detail-1.html",
+            title="数据工程师",
+            company="示例公司",
+            raw={
+                "site": "boss",
+                "page": 1,
+                "detail": {
+                    "contact_name": "王女士",
+                    "address": "北京·海淀区",
+                    "benefits": ["五险一金", "弹性工作"],
+                },
+            },
+        )
+        no_detail = Job(
+            user_id=user_id,
+            site="boss",
+            external_id="detail-2",
+            url="https://www.zhipin.com/job_detail/detail-2.html",
+            title="后端工程师",
+            company="示例公司",
+            raw={"site": "boss", "detail": "not-a-dict"},
+        )
+        session.add(with_detail)
+        session.add(no_detail)
+        session.commit()
+        session.refresh(with_detail)
+        session.refresh(no_detail)
+        with_detail_id = with_detail.id
+        no_detail_id = no_detail.id
+
+    body = api.get(f"/api/jobs/{with_detail_id}", headers=auth).json()
+    assert body["detail"] == {
+        "contact_name": "王女士",
+        "address": "北京·海淀区",
+        "benefits": ["五险一金", "弹性工作"],
+    }
+    assert "raw" not in body
+
+    other_body = api.get(f"/api/jobs/{no_detail_id}", headers=auth).json()
+    assert other_body["detail"] is None
+
+
 def test_sse_replays_only_events_after_last_event_id(api, auth, engine):
     user_id = _user_id(api, auth)
     with Session(engine) as session:

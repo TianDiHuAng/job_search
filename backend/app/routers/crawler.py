@@ -285,6 +285,7 @@ class JobOut(BaseModel):
     degree_level: str | None = None
     tags: list[str] = Field(default_factory=list)
     jd: str | None = None
+    detail: dict[str, Any] | None = None
     source: str | None = None
     crawled_at: datetime
     created_at: datetime
@@ -348,6 +349,7 @@ def _task_out(task: CrawlTask) -> CrawlTaskOut:
 def _job_out(job: Job) -> JobOut:
     # ``raw`` is deliberately omitted: it is internal structured data and must
     # never cross the API boundary (no raw HTML/credentials).
+    detail = job.raw.get("detail") if isinstance(job.raw, dict) else None
     return JobOut(
         id=job.id,
         site=job.site,
@@ -367,6 +369,7 @@ def _job_out(job: Job) -> JobOut:
         degree_level=job.degree_level,
         tags=job.tags or [],
         jd=job.jd,
+        detail=detail if isinstance(detail, dict) else None,
         source=job.source,
         crawled_at=job.crawled_at,
         created_at=job.created_at,

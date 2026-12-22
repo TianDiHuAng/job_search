@@ -510,3 +510,38 @@ async def test_search_parses_current_live_liepin_markup():
     assert job.city == "北京-海淀区"
     assert job.salary_text == "30-60k"
     assert job.url.startswith("https://www.liepin.com/job/1987191047.shtml")
+
+
+@pytest.mark.asyncio
+async def test_detail_body_labels_yield_jd_company_info_and_detail_dict():
+    detail_html = """
+    <html><body>
+      <div class="recruiter-name">李女士</div>
+      <div class="recruiter-title">招聘顾问</div>
+      <div class="job-address">北京·朝阳区</div>
+      <div class="job-benefits">五险一金 弹性工作</div>
+      <div class="company-industry">互联网</div>
+      <p>职位描述：负责后端服务开发。公司介绍：猎聘示例科技专注招聘。工商信息：注册资本。</p>
+    </body></html>
+    """
+    ctx = FakeContext(detail_html=detail_html)
+    card = JobCard(
+        url="https://www.liepin.com/job/BODY-1.shtml",
+        title="后端工程师",
+        company="猎聘示例科技",
+    )
+    adapter = LeipinAdapter()
+
+    detail = await adapter.fetch_detail(ctx, card)
+
+    assert detail.jd == "负责后端服务开发。"
+    assert detail.raw["company_info"] == "猎聘示例科技专注招聘。"
+    assert detail.raw["detail"]["contact_name"] == "李女士"
+    assert detail.raw["detail"]["contact_title"] == "招聘顾问"
+    assert detail.raw["detail"]["address"] == "北京·朝阳区"
+    assert detail.raw["detail"]["benefits"] == "五险一金 弹性工作"
+    assert detail.raw["detail"]["company_industry"] == "互联网"
+
+    record = adapter.normalize(card, detail)
+    assert record.raw["detail"]["contact_name"] == "李女士"
+    assert record.raw["site"] == "liepin"

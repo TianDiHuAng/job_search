@@ -545,3 +545,38 @@ async def test_search_decodes_obfuscated_font_title(monkeypatch):
     )
 
     assert page.jobs[0].title == "Python编程"
+
+
+@pytest.mark.asyncio
+async def test_detail_body_labels_yield_jd_company_info_and_detail_dict():
+    detail_html = """
+    <html><body>
+      <div class="intern-user"><span class="name">张先生</span></div>
+      <div class="intern-user"><span class="title">HR</span></div>
+      <div class="intern-city">北京·海淀区</div>
+      <div class="intern-benefits">实习证明 弹性工作</div>
+      <div class="company-industry">互联网</div>
+      <p>职位描述：负责后端服务开发。公司介绍：实习僧示例科技专注实习招聘。工商信息：注册资本。</p>
+    </body></html>
+    """
+    ctx = FakeContext(detail_html=detail_html)
+    card = JobCard(
+        url="https://www.shixiseng.com/intern/inn_BODY1",
+        title="后端实习生",
+        company="实习僧示例科技",
+    )
+    adapter = ShixisengAdapter()
+
+    detail = await adapter.fetch_detail(ctx, card)
+
+    assert detail.jd == "负责后端服务开发。"
+    assert detail.raw["company_info"] == "实习僧示例科技专注实习招聘。"
+    assert detail.raw["detail"]["contact_name"] == "张先生"
+    assert detail.raw["detail"]["contact_title"] == "HR"
+    assert detail.raw["detail"]["address"] == "北京·海淀区"
+    assert detail.raw["detail"]["benefits"] == "实习证明 弹性工作"
+    assert detail.raw["detail"]["company_industry"] == "互联网"
+
+    record = adapter.normalize(card, detail)
+    assert record.raw["detail"]["contact_name"] == "张先生"
+    assert record.raw["site"] == "shixiseng"

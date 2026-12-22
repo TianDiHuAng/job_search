@@ -9,6 +9,12 @@ from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 from uuid import uuid4
 
 from app.crawler.adapters.base import AdapterError, BrowserContext
+from app.crawler.adapters.detail_text import (
+    clean_detail,
+    collect_detail,
+    extract_company_info_from_body,
+    extract_jd_from_body,
+)
 from app.crawler.types import (
     Checkpoint,
     CrawlParams,
@@ -108,6 +114,45 @@ _COMPANY_INFO_SELECTORS = (
     ".company-intro",
     ".company-detail",
 )
+_DETAIL_SELECTORS = {
+    "contact_name": (
+        ".boss-info .name",
+        ".boss-name",
+        ".job-boss-info .name",
+    ),
+    "contact_title": (
+        ".boss-info .position",
+        ".boss-info .boss-position",
+        ".boss-position",
+        ".job-boss-info .position",
+    ),
+    "address": (
+        ".job-address",
+        ".company-location",
+        ".location-address",
+    ),
+    "benefits": (
+        ".job-benefits",
+        ".job-benefit",
+        ".welfare",
+        ".welfare-list",
+    ),
+    "company_industry": (
+        ".company-info .industry",
+        ".company-industry",
+        ".industry",
+    ),
+    "company_scale": (
+        ".company-info .scale",
+        ".company-scale",
+        ".scale",
+    ),
+    "company_stage": (
+        ".company-info .stage",
+        ".company-stage",
+        ".stage",
+    ),
+}
 _JOB_ID = re.compile(r"/(?:job_detail|job)/([^/?#]+)", re.IGNORECASE)
 _BOSS_FONT_MAP = {chr(0xE031 + digit): str(digit) for digit in range(10)}
 
@@ -244,13 +289,25 @@ class BossZhipinAdapter:
             company_info = await _first_text(
                 ctx, _COMPANY_INFO_SELECTORS, _MAX_RAW_TEXT
             )
+            if not jd or not company_info:
+                body = await ctx.text("body") or ""
+                if not jd:
+                    jd = extract_jd_from_body(body, _MAX_JD)
+                if not company_info:
+                    company_info = extract_company_info_from_body(body, _MAX_RAW_TEXT)
+            detail = await collect_detail(ctx, _DETAIL_SELECTORS, _MAX_RAW_TEXT)
+            raw: dict[str, Any] = {}
+            if company_info:
+                raw["company_info"] = company_info
+            if detail:
+                raw["detail"] = detail
             return JobDetail(
                 url=url,
                 experience_text=_experience_text(experience_source),
                 degree_text=_degree_text(degree_source),
                 jd=jd,
                 tags=tags,
-                raw={"company_info": company_info} if company_info else {},
+                raw=raw,
             )
         except AdapterError:
             raise
@@ -276,13 +333,16 @@ class BossZhipinAdapter:
         tags = [tag for tag in (_clean(item, _MAX_TAG) for item in detail.tags[:_MAX_TAGS]) if tag]
         if not tags:
             tags = card_tags[:_MAX_TAGS]
-        raw: dict[str, str | int] = {"site": self.site_id}
+        raw: dict[str, Any] = {"site": self.site_id}
         for key in ("page",):
             value = card.raw.get(key)
             if isinstance(value, int) and not isinstance(value, bool):
                 raw[key] = value
         if company_info:
             raw["company_info"] = company_info
+        detail_data = clean_detail(detail.raw.get("detail"))
+        if detail_data:
+            raw["detail"] = detail_data
         canonical_material = "|".join((
             card.title.strip().casefold(),
             card.company.strip().casefold(),

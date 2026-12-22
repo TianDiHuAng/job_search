@@ -1,0 +1,217 @@
+"""Shared plain-text extraction for crawler detail pages.
+
+Site adapter selectors cover the happy path, but many job pages expose the full
+job description (JD) and company introduction only as an unstructured block of
+body text. The helpers here locate a JD/company label in that text and return a
+bounded, whitespace-normalized slice between it and the next known section.
+
+Everything is pure string processing: no HTML parsing, no network, and no
+unbounded output. Callers decide which selectors to try; the text helpers only
+give a safe fallback when the structured selectors are empty.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any
+
+JD_LABELS: tuple[str, ...] = (
+    "职位描述",
+    "岗位职责",
+    "工作职责",
+    "职位介绍",
+    "工作内容",
+    "职位详情",
+)
+
+COMPANY_LABELS: tuple[str, ...] = (
+    "公司介绍",
+    "公司简介",
+    "企业介绍",
+    "公司信息",
+)
+
+JD_STOP_LABELS: tuple[str, ...] = (
+    "公司介绍",
+    "公司简介",
+    "企业介绍",
+    "公司信息",
+    "工商信息",
+    "工作地址",
+    "相似职位",
+    "热门职位",
+    "投递",
+)
+
+COMPANY_STOP_LABELS: tuple[str, ...] = (
+    "工商信息",
+    "工作地址",
+    "相似职位",
+    "热门职位",
+    "职位描述",
+    "岗位职责",
+)
+
+# Detail fields shared by every adapter. Values are bounded plain strings or
+# lists of bounded plain strings; anything else is dropped by ``clean_detail``.
+DETAIL_FIELDS: tuple[str, ...] = (
+    "contact_name",
+    "contact_title",
+    "address",
+    "benefits",
+    "company_industry",
+    "company_scale",
+    "company_stage",
+)
+
+DEFAULT_DETAIL_CHARS = 2000
+_MAX_DETAIL_ITEMS = 20
+
+# Punctuation that commonly follows a label (e.g. "职位描述：") and should not
+# lead the extracted section.
+_LEADING_PUNCTUATION = " \t\r\n:：;；,，.。、|/-—_·•…\"'“”‘’()（）[]【】<>《》"
+
+
+def normalize_text(value: object) -> str:
+    """Collapse all whitespace runs to single spaces and trim the result."""
+    if value is None:
+        return ""
+    return " ".join(str(value).split())
+
+
+def _first_label_index(
+    text: str, labels: Sequence[str]
+) -> tuple[int, str]:
+    """Return the earliest label occurrence and the label that matched."""
+    best_index = -1
+    best_label = ""
+    for label in labels:
+        index = text.find(label)
+        if index != -1 and (best_index == -1 or index < best_index):
+            best_index = index
+            best_label = label
+    return best_index, best_label
+
+
+def _first_stop_index(text: str, stops: Sequence[str]) -> int:
+    """Return the earliest stop-label occurrence, or -1 when none exists."""
+    best = -1
+    for stop in stops:
+        index = text.find(stop)
+        if index != -1 and (best == -1 or index < best):
+            best = index
+    return best
+
+
+def _bound(value: str, max_chars: int) -> str | None:
+    try:
+        limit = int(max_chars)
+    except (TypeError, ValueError):
+        limit = 0
+    if limit <= 0:
+        return None
+    return value[:limit] or None
+
+
+def _extract_section(
+    body: object,
+    labels: Sequence[str],
+    stops: Sequence[str],
+    max_chars: int,
+) -> str | None:
+    text = normalize_text(body)
+    if not text:
+        return None
+    start, label = _first_label_index(text, labels)
+    if start < 0 or not label:
+        return None
+    tail = text[start + len(label) :]
+    stop = _first_stop_index(tail, stops)
+    if stop != -1:
+        tail = tail[:stop]
+    tail = normalize_text(tail.lstrip(_LEADING_PUNCTUATION))
+    if not tail:
+        return None
+    return _bound(tail, max_chars)
+
+
+def extract_jd_from_body(body: str, max_chars: int = 12000) -> str | None:
+    """Return the JD text that follows the earliest JD label in ``body``.
+
+    The slice ends at the first of :data:`JD_STOP_LABELS` or end of text, has
+    leading punctuation removed, is whitespace-normalized, and is bounded to
+    ``max_chars`` characters. Returns ``None`` when no JD label is present.
+    """
+    return _extract_section(body, JD_LABELS, JD_STOP_LABELS, max_chars)
+
+
+def extract_company_info_from_body(
+    body: str, max_chars: int = 4000
+) -> str | None:
+    """Return the company introduction that follows the earliest company label."""
+    return _extract_section(body, COMPANY_LABELS, COMPANY_STOP_LABELS, max_chars)
+
+
+def clean_detail(
+    value: Any,
+    max_chars: int = DEFAULT_DETAIL_CHARS,
+    max_items: int = _MAX_DETAIL_ITEMS,
+) -> dict[str, Any]:
+    """Return a JSON-safe ``detail`` mapping with only bounded plain values.
+
+    Accepts only the shared :data:`DETAIL_FIELDS` keys. String values are
+    whitespace-normalized and bounded; list/tuple values keep bounded strings.
+    Anything else (numbers, nested objects, empty strings/lists) is dropped.
+    """
+    if not isinstance(value, Mapping):
+        return {}
+    detail: dict[str, Any] = {}
+    for field in DETAIL_FIELDS:
+        if field not in value:
+            continue
+        item = value[field]
+        if isinstance(item, str):
+            text = normalize_text(item)[:max_chars]
+            if text:
+                detail[field] = text
+        elif isinstance(item, (list, tuple)):
+            items: list[str] = []
+            for entry in list(item)[:max_items]:
+                if not isinstance(entry, str):
+                    continue
+                text = normalize_text(entry)[:max_chars]
+                if text:
+                    items.append(text)
+            if items:
+                detail[field] = items
+    return detail
+
+
+async def first_text(
+    ctx: Any,
+    selectors: Iterable[str],
+    max_chars: int = DEFAULT_DETAIL_CHARS,
+) -> str | None:
+    """Return the first non-empty bounded text across candidate selectors."""
+    for selector in selectors:
+        text = normalize_text(await ctx.text(selector))
+        if text:
+            return text[:max_chars]
+    return None
+
+
+async def collect_detail(
+    ctx: Any,
+    selectors: Mapping[str, Sequence[str]],
+    max_chars: int = DEFAULT_DETAIL_CHARS,
+) -> dict[str, Any]:
+    """Build a bounded ``detail`` mapping using per-site selector fallbacks."""
+    detail: dict[str, Any] = {}
+    for field in DETAIL_FIELDS:
+        candidates = selectors.get(field)
+        if not candidates:
+            continue
+        text = await first_text(ctx, candidates, max_chars)
+        if text:
+            detail[field] = text
+    return detail

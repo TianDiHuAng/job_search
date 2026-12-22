@@ -330,3 +330,43 @@ async def test_card_tag_strip_populates_experience_degree_and_tags():
     assert record.experience_text == "1年以内"
     assert record.degree_text == "大专"
     assert record.tags[:2] == ["不接受居家办公", "办公室坐班"]
+
+
+@pytest.mark.asyncio
+async def test_detail_body_labels_yield_jd_company_info_and_detail_dict():
+    body = (
+        "职位描述：负责数据平台建设。 公司介绍：示例公司专注数据服务。 "
+        "工作地址：北京海淀"
+    )
+    ctx = FakeContext(detail={
+        "body": body,
+        ".boss-info .name": "王女士",
+        ".boss-info .position": "招聘经理",
+        ".job-address": "北京·海淀区",
+        ".company-info .industry": "互联网",
+        ".company-info .scale": "500-999人",
+    })
+    card = JobCard(
+        url="https://www.zhipin.com/job_detail/BODY-1.html",
+        title="数据工程师",
+        company="示例公司",
+    )
+    adapter = BossZhipinAdapter()
+
+    detail = await adapter.fetch_detail(ctx, card)
+
+    assert detail.jd == "负责数据平台建设。"
+    assert detail.raw["company_info"] == "示例公司专注数据服务。"
+    assert detail.raw["detail"] == {
+        "contact_name": "王女士",
+        "contact_title": "招聘经理",
+        "address": "北京·海淀区",
+        "company_industry": "互联网",
+        "company_scale": "500-999人",
+    }
+
+    record = adapter.normalize(card, detail)
+    assert record.jd == "负责数据平台建设。"
+    assert record.company_info == "示例公司专注数据服务。"
+    assert record.raw["detail"]["contact_name"] == "王女士"
+    assert "site" in record.raw

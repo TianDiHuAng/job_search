@@ -15,6 +15,12 @@ from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 from uuid import uuid4
 
 from app.crawler.adapters.base import AdapterError, BrowserContext
+from app.crawler.adapters.detail_text import (
+    clean_detail,
+    collect_detail,
+    extract_company_info_from_body,
+    extract_jd_from_body,
+)
 from app.crawler.types import (
     Checkpoint,
     CrawlParams,
@@ -118,6 +124,46 @@ _COMPANY_INFO_SELECTORS = (
     ".company-intro",
     ".company-detail",
 )
+_DETAIL_SELECTORS = {
+    "contact_name": (
+        ".recruiter-name",
+        ".recruiter .name",
+        ".recruiter-info .name",
+        ".company-name",
+    ),
+    "contact_title": (
+        ".recruiter-title",
+        ".recruiter .title",
+        ".recruiter-info .title",
+    ),
+    "address": (
+        ".job-address",
+        ".company-location",
+        ".work-address",
+        ".job-location",
+    ),
+    "benefits": (
+        ".job-benefits",
+        ".welfare",
+        ".benefit-list",
+        ".job-welfare",
+    ),
+    "company_industry": (
+        ".company-info .industry",
+        ".company-industry",
+        ".industry",
+    ),
+    "company_scale": (
+        ".company-info .scale",
+        ".company-scale",
+        ".scale",
+    ),
+    "company_stage": (
+        ".company-info .stage",
+        ".company-stage",
+        ".stage",
+    ),
+}
 _JOB_ID = re.compile(r"/job/([^/?#]+)", re.IGNORECASE)
 _SALARY = re.compile(
     r"(?P<low>\d+(?:\.\d+)?)\s*(?P<low_unit>[kKwW千万]?)\s*[-~—至到]\s*"
@@ -266,13 +312,25 @@ class LeipinAdapter:
             company_info = await _first_text(
                 ctx, _COMPANY_INFO_SELECTORS, _MAX_RAW_TEXT
             )
+            if not jd or not company_info:
+                body = await ctx.text("body") or ""
+                if not jd:
+                    jd = extract_jd_from_body(body, _MAX_JD)
+                if not company_info:
+                    company_info = extract_company_info_from_body(body, _MAX_RAW_TEXT)
+            detail = await collect_detail(ctx, _DETAIL_SELECTORS, _MAX_RAW_TEXT)
+            raw: dict[str, Any] = {}
+            if company_info:
+                raw["company_info"] = company_info
+            if detail:
+                raw["detail"] = detail
             return JobDetail(
                 url=url,
                 experience_text=_experience_text(experience_source),
                 degree_text=_degree_text(degree_source),
                 jd=jd,
                 tags=tags,
-                raw={"company_info": company_info} if company_info else {},
+                raw=raw,
             )
         except AdapterError:
             raise
@@ -288,12 +346,15 @@ class LeipinAdapter:
         experience = _clean(detail.experience_text, _MAX_TEXT) or None
         degree = _clean(detail.degree_text, _MAX_TEXT) or None
         company_info = _clean(detail.raw.get("company_info"), _MAX_RAW_TEXT) or None
-        raw: dict[str, str | int] = {"site": self.site_id}
+        raw: dict[str, Any] = {"site": self.site_id}
         page = card.raw.get("page")
         if isinstance(page, int) and not isinstance(page, bool):
             raw["page"] = page
         if company_info:
             raw["company_info"] = company_info
+        detail_data = clean_detail(detail.raw.get("detail"))
+        if detail_data:
+            raw["detail"] = detail_data
         return JobRecord(
             external_id=external_id,
             url=url,
