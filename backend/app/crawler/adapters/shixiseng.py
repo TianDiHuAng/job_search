@@ -58,33 +58,39 @@ _CARD_SELECTORS = (
     ".intern-list-item",
     ".job-card",
     "li.intern-card",
+    ".intern-item",
 )
 _TITLE_SELECTORS = (
     ".intern-title",
     ".job-title",
     ".intern-name",
+    ".intern-detail__job a.title",
 )
 _COMPANY_SELECTORS = (
     ".intern-company",
     ".company-name",
     ".intern-company-name",
+    ".intern-detail__company a.title",
 )
 _CITY_SELECTORS = (
     ".intern-city",
     ".job-city",
     ".intern-area",
+    ".intern-detail__job .city",
 )
 _SALARY_SELECTORS = (
     ".intern-salary",
     ".job-salary",
     ".salary",
     ".intern-salary-text",
+    ".intern-detail__job .day",
 )
 _LINK_SELECTORS = (
     ".intern-link",
     ".intern-card-link",
     ".intern-title a",
     "a",
+    ".intern-detail__job a.title",
 )
 _EXPERIENCE_SELECTORS = (
     ".intern-qualifications",

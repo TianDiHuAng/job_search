@@ -58,16 +58,19 @@ _CARD_SELECTORS = (
     ".job-list-item",
     ".job-card-item",
     "li.job-card",
+    ".jobCardPcContainer",
 )
 _TITLE_SELECTORS = (
     ".job-title",
     ".job-name",
     ".job-card-title",
+    ".jobTitleBox [title]",
 )
 _COMPANY_SELECTORS = (
     ".company-name",
     ".company-title",
     ".company-name-text",
+    ".companyName",
 )
 _CITY_SELECTORS = (
     ".job-city",
@@ -209,20 +212,25 @@ class LeipinAdapter:
                         "LIEPIN_SELECTOR_MISSING",
                         "Liepin page is missing required job fields.",
                     )
+                card_text = await ctx.text("a", element) or ""
+                city = await _first_text(ctx, _CITY_SELECTORS, _MAX_TEXT, element)
+                if not city:
+                    city_match = re.search(r"【([^】]{1,40})】", card_text)
+                    city = city_match.group(1).strip() if city_match else None
+                salary_text = await _first_text(
+                    ctx, _SALARY_SELECTORS, _MAX_TEXT, element
+                )
+                if not salary_text:
+                    salary_match = _SALARY.search(card_text)
+                    salary_text = salary_match.group(0).strip() if salary_match else None
                 jobs.append(
                     JobCard(
                         external_id=_external_id(url),
                         url=url,
                         title=title,
                         company=company,
-                        city=await _first_text(
-                            ctx, _CITY_SELECTORS, _MAX_TEXT, element
-                        )
-                        or None,
-                        salary_text=await _first_text(
-                            ctx, _SALARY_SELECTORS, _MAX_TEXT, element
-                        )
-                        or None,
+                        city=city or None,
+                        salary_text=salary_text or None,
                         raw={"site": self.site_id, "page": page_num},
                     )
                 )

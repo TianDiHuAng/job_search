@@ -48,6 +48,8 @@ def _compound_to_xpath(compound: str) -> str:
         )
     for ident in re.findall(r"#([\w-]+)", compound):
         predicates += "[@id='%s']" % ident
+    for attr in re.findall(r"\[([\w-]+)\]", compound):
+        predicates += "[@%s]" % attr
     return tag + predicates
 
 
@@ -479,3 +481,32 @@ async def test_begin_login_returns_flow_and_navigates_login_url():
     assert flow.state is LoginState.NEEDS_LOGIN
     assert flow.url == "https://www.liepin.com/login"
     assert ctx.visited[-1] == flow.url
+
+
+@pytest.mark.asyncio
+async def test_search_parses_current_live_liepin_markup():
+    """Regression: current liepin.com cards use jobCardPcContainer/companyName."""
+    html = """
+    <html><body>
+      <div class="jobCardPcContainer">
+        <a href="https://www.liepin.com/job/1987191047.shtml">
+          <div class="jobTitleBox">
+            <div class="ellipsis-1" title="招聘DRAM电路设计工程师">DRAM电路设计工程师</div>
+            <div><span>【</span><span class="ellipsis-1">北京-海淀区</span><span>】</span></div>
+          </div>
+          <span>急聘</span><span>30-60k·15薪</span>
+          <div class="jobCompanyInfoBox"><div class="companyName ellipsis-1">长鑫存储</div></div>
+        </a>
+      </div>
+    </body></html>
+    """
+    ctx = FakeContext(search_html=html, url="https://www.liepin.com/zhaopin/?key=Python")
+    page = await LeipinAdapter().search(ctx, CrawlParams(keywords="Python", max_pages=1), Checkpoint(page=1))
+
+    assert len(page.jobs) == 1
+    job = page.jobs[0]
+    assert job.title == "DRAM电路设计工程师"
+    assert job.company == "长鑫存储"
+    assert job.city == "北京-海淀区"
+    assert job.salary_text == "30-60k"
+    assert job.url.startswith("https://www.liepin.com/job/1987191047.shtml")

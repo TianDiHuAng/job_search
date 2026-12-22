@@ -482,3 +482,37 @@ async def test_begin_login_returns_flow_and_navigates_login_url():
     assert flow.state is LoginState.NEEDS_LOGIN
     assert flow.url == "https://www.shixiseng.com/user/login"
     assert ctx.visited[-1] == flow.url
+
+
+@pytest.mark.asyncio
+async def test_search_parses_current_live_shixiseng_markup():
+    """Regression: current shixiseng.com cards use intern-item/intern-detail__job."""
+    html = """
+    <html><body>
+      <div class="intern-item">
+        <div class="f-l intern-detail__job">
+          <p>
+            <a class="title ellipsis font" href="https://www.shixiseng.com/intern/inn_demo"
+               title="Python开发实习">Python开发实习</a>
+            <span class="day font">200-300/天</span>
+          </p>
+          <p class="tip"><span class="city ellipsis">大连</span></p>
+        </div>
+        <div class="f-r intern-detail__company">
+          <p><a class="title ellipsis" title="衡盈数智">衡盈数智</a></p>
+        </div>
+      </div>
+    </body></html>
+    """
+    ctx = FakeContext(search_html=html, url="https://www.shixiseng.com/interns?keyword=Python")
+    page = await ShixisengAdapter().search(
+        ctx, CrawlParams(keywords="Python", max_pages=1), Checkpoint(page=1)
+    )
+
+    assert len(page.jobs) == 1
+    job = page.jobs[0]
+    assert job.title == "Python开发实习"
+    assert job.company == "衡盈数智"
+    assert job.city == "大连"
+    assert job.salary_text == "200-300/天"
+    assert job.url.startswith("https://www.shixiseng.com/intern/inn_demo")
