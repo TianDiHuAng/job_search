@@ -201,14 +201,25 @@ class BossZhipinAdapter:
                 salary_text = await _first_text(
                     ctx, _SALARY_SELECTORS, _MAX_TEXT, element
                 )
+                tag_text = await _first_text(ctx, _TAG_SELECTORS, _MAX_TEXT, element)
+                tags, experience_hint, degree_hint = _split_card_tags(tag_text)
+                location = _clean(city, _MAX_TEXT)
+                city_name = location or None
+                raw = {"site": self.site_id, "page": page_num}
+                if tags:
+                    raw["card_tags"] = "|".join(tags)
+                if experience_hint:
+                    raw["exp_hint"] = experience_hint
+                if degree_hint:
+                    raw["degree_hint"] = degree_hint
                 jobs.append(JobCard(
                     external_id=external_id,
                     url=url,
                     title=_decode_boss_text(title) or title,
                     company=_decode_boss_text(company) or company,
-                    city=_decode_boss_text(city) or None,
+                    city=city_name,
                     salary_text=_decode_boss_text(salary_text) or None,
-                    raw={"site": self.site_id, "page": page_num},
+                    raw=raw,
                 ))
             max_pages = max(1, int(params.max_pages or 1))
             has_more = page_num < max_pages and bool(elements)
@@ -250,9 +261,21 @@ class BossZhipinAdapter:
         url = _canonical_url(card.url or detail.url)
         external_id = _clean(card.external_id, _MAX_TEXT) or _external_id(url)
         salary_min, salary_max, salary_unit = _salary(card.salary_text)
-        experience = _clean(detail.experience_text, _MAX_TEXT) or None
-        degree = _clean(detail.degree_text, _MAX_TEXT) or None
+        experience = _clean(detail.experience_text, _MAX_TEXT) or _clean(
+            card.raw.get("exp_hint"), _MAX_TEXT
+        ) or None
+        degree = _clean(detail.degree_text, _MAX_TEXT) or _clean(
+            card.raw.get("degree_hint"), _MAX_TEXT
+        ) or None
         company_info = _clean(detail.raw.get("company_info"), _MAX_RAW_TEXT) or None
+        card_tags = [
+            _clean(item, _MAX_TAG)
+            for item in str(card.raw.get("card_tags") or "").split("|")
+            if _clean(item, _MAX_TAG)
+        ]
+        tags = [tag for tag in (_clean(item, _MAX_TAG) for item in detail.tags[:_MAX_TAGS]) if tag]
+        if not tags:
+            tags = card_tags[:_MAX_TAGS]
         raw: dict[str, str | int] = {"site": self.site_id}
         for key in ("page",):
             value = card.raw.get(key)
@@ -281,7 +304,7 @@ class BossZhipinAdapter:
             exp_level=_experience_level(experience),
             degree_text=degree,
             degree_level=_degree_level(degree),
-            tags=[tag for tag in (_clean(item, _MAX_TAG) for item in detail.tags[:_MAX_TAGS]) if tag],
+            tags=tags,
             jd=_clean(detail.jd, _MAX_JD) or None,
             raw=raw,
             source=self.site_id,
@@ -307,6 +330,30 @@ def _clean(value: object, limit: int) -> str:
     if value is None:
         return ""
     return " ".join(str(value).split())[:limit]
+
+
+_EXPERIENCE_HINT = re.compile(
+    r"^(\d{1,2}\s*[-~至]\s*\d{1,2}\s*年|\d{1,2}\s*年以内|经验不限|应届生?|在校生?)$"
+)
+_DEGREE_HINT = re.compile(r"^(中专|高中|大专|本科|硕士|博士|学历不限)$")
+
+
+def _split_card_tags(text: str | None) -> tuple[list[str], str | None, str | None]:
+    """Split a Boss card's tag strip into tags, experience and degree hints."""
+    tags: list[str] = []
+    experience: str | None = None
+    degree: str | None = None
+    for raw in (text or "").split():
+        token = raw.strip()
+        if not token:
+            continue
+        if experience is None and _EXPERIENCE_HINT.match(token):
+            experience = token
+        elif degree is None and _DEGREE_HINT.match(token):
+            degree = token
+        else:
+            tags.append(token)
+    return tags[:_MAX_TAGS], experience, degree
 
 
 async def _first_text(

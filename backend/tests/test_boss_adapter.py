@@ -307,3 +307,26 @@ async def test_search_parses_current_live_boss_markup():
     assert job.city == "南京·建邺区·集庆门"
     assert job.salary_text == "7-9K"
     assert "7b7313d23146ff5903J_3ti4GVdY" in job.url
+
+
+@pytest.mark.asyncio
+async def test_card_tag_strip_populates_experience_degree_and_tags():
+    ctx = FakeContext(
+        listings=[{
+            ".job-name": "电商客服",
+            ".boss-name": "以撒医学科技有限公司",
+            ".company-location": "南京·建邺区",
+            ".salary": "7-9K",
+            ".tag-list": "1年以内 大专 不接受居家办公 办公室坐班",
+            "href": "/job_detail/tag-demo.html",
+        }],
+        url="https://www.zhipin.com/web/geek/jobs",
+    )
+    page = await BossZhipinAdapter().search(
+        ctx, CrawlParams(keywords="Python", max_pages=1), Checkpoint(page=1)
+    )
+    record = BossZhipinAdapter().normalize(page.jobs[0], JobDetail())
+
+    assert record.experience_text == "1年以内"
+    assert record.degree_text == "大专"
+    assert record.tags[:2] == ["不接受居家办公", "办公室坐班"]
