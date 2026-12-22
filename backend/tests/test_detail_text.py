@@ -127,7 +127,7 @@ def test_extract_labeled_field_does_not_stop_on_label_text_in_field_value():
     body = "行业：互联网行业服务；公司业务包含公司规模测算工具。规模：100-499人"
 
     assert (
-        extract_labeled_field(body, ("行业",), ("规模：",))
+        extract_labeled_field(body, ("行业",), ("规模",))
         == "互联网行业服务；公司业务包含公司规模测算工具。"
     )
 
