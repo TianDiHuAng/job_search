@@ -12,6 +12,10 @@ httpx==0.29.0
 python-docx==1.2.0
 pdfplumber==0.11.11
 lxml==6.2.1
+# Optional OCR for images and scanned PDFs (degrades gracefully without the
+# tesseract binary; Pillow comes in transitively via pdfplumber/pytesseract).
+pymupdf==2.3
+pytesseract==0.3.13
 # PDF export uses the API's local browser; site sessions use the headed browser service.
 playwright==1.66.0
 # Test-only dependencies (kept here so a single file installs everything).

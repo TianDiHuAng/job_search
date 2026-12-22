@@ -31,7 +31,10 @@ from app.resume_parser.llm import (
 from app.resume_schema import ResumeData
 
 router = APIRouter(prefix="/api/resume-parser", tags=["resume-parser"])
-_SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".md", ".txt"}
+_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
+_SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".md", ".txt"} | _IMAGE_EXTENSIONS
+_SUPPORTED_EXTENSIONS_DETAIL = "仅支持 PDF、DOCX、Markdown、TXT 和图片文件"
+_EXTRACTION_FAILED_DETAIL = "无法从文件中提取可用文本；图片或扫描件需启用 OCR"
 
 
 class ResumeParseResponse(BaseModel):
@@ -63,20 +66,24 @@ async def parse_resume_upload(
             if PurePath(filename.replace("/", "\\")).suffix.lower() not in _SUPPORTED_EXTENSIONS:
                 raise HTTPException(
                     status_code=415,
-                    detail="仅支持 PDF、DOCX、Markdown 和 TXT 文件",
+                    detail=_SUPPORTED_EXTENSIONS_DETAIL,
                 )
             content = await file.read(MAX_UPLOAD_BYTES + 1)
             if len(content) > MAX_UPLOAD_BYTES:
                 raise HTTPException(status_code=413, detail="上传文件超过 10 MiB 限制")
             text = extract_resume_text(filename, content)
         except UnsupportedResumeFile:
-            raise HTTPException(status_code=415, detail="仅支持 PDF、DOCX、Markdown 和 TXT 文件") from None
+            raise HTTPException(status_code=415, detail=_SUPPORTED_EXTENSIONS_DETAIL) from None
         except (ResumeFileTooLarge, ResumeExtractedTextTooLarge):
             raise HTTPException(status_code=413, detail="文件或提取文本超过大小限制，请缩小文件后重试") from None
-        except ResumeTextExtractionError:
+        except ResumeTextExtractionError as exc:
+            # OCR-related messages are already safe/user-facing; otherwise use a
+            # generic hint that mentions images and scanned files without
+            # promising OCR works.
+            detail = str(exc) if "OCR" in str(exc) else _EXTRACTION_FAILED_DETAIL
             raise HTTPException(
                 status_code=422,
-                detail="无法从文件中提取可用文本；扫描版 PDF 暂不支持 OCR",
+                detail=detail,
             ) from None
 
         base_url, api_key, model = resolve_user_llm_config(session, current_user)

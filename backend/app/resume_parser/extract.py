@@ -7,9 +7,17 @@ from docx import Document
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 
+from app.resume_parser.ocr import (
+    OcrUnavailable,
+    ocr_image_bytes,
+    ocr_pdf_bytes,
+)
+
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_EXTRACTED_CHARS = 80_000
-_SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".md", ".txt"}
+_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
+_SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".md", ".txt"} | _IMAGE_EXTENSIONS
+_PDF_OCR_TEXT_THRESHOLD = 40
 
 
 class ResumeParserError(Exception):
@@ -100,7 +108,7 @@ def extract_resume_text(filename: str, content: bytes) -> str:
     """Extract bounded, non-empty text from a supported resume file."""
     extension = PurePath(filename).suffix.lower()
     if extension not in _SUPPORTED_EXTENSIONS:
-        raise UnsupportedResumeFile("仅支持 PDF、DOCX、Markdown 和 TXT 文件")
+        raise UnsupportedResumeFile("仅支持 PDF、DOCX、Markdown、TXT 和图片文件")
     if len(content) > MAX_UPLOAD_BYTES:
         raise ResumeFileTooLarge("上传文件超过 10 MiB 限制")
 
@@ -109,6 +117,8 @@ def extract_resume_text(filename: str, content: bytes) -> str:
             text = _extract_text_file(content)
         elif extension == ".docx":
             text = _extract_docx(content)
+        elif extension in _IMAGE_EXTENSIONS:
+            text = _extract_image(content)
         else:
             text = _extract_pdf(content)
     except ResumeParserError:
@@ -119,7 +129,7 @@ def extract_resume_text(filename: str, content: bytes) -> str:
     text = text.strip()
     if not text:
         if extension == ".pdf":
-            raise ResumeTextExtractionError("PDF 中没有可提取文本，可能是扫描件；暂不支持 OCR")
+            raise ResumeTextExtractionError("PDF 中没有可提取文本，可能是扫描件；请上传清晰文件")
         raise ResumeTextExtractionError("文件中没有可提取文本")
     if len(text) > MAX_EXTRACTED_CHARS:
         raise ResumeExtractedTextTooLarge("提取文本超过 80,000 字符限制")
@@ -149,6 +159,17 @@ def _extract_docx(content: bytes) -> str:
     return chunks.text()
 
 
+def _extract_image(content: bytes) -> str:
+    try:
+        return ocr_image_bytes(content)
+    except OcrUnavailable:
+        raise ResumeTextExtractionError(
+            "该文件需要 OCR 才能提取文本；当前环境未启用 OCR"
+        ) from None
+    except Exception as exc:
+        raise ResumeTextExtractionError("图片识别失败，请上传清晰图片") from exc
+
+
 def _extract_pdf(content: bytes) -> str:
     import pdfplumber
 
@@ -158,4 +179,16 @@ def _extract_pdf(content: bytes) -> str:
             page_text = page.extract_text() or ""
             if page_text:
                 chunks.add(page_text)
-    return chunks.text()
+    text = chunks.text()
+    if len(text.strip()) >= _PDF_OCR_TEXT_THRESHOLD:
+        return text
+
+    # Little or no embedded text: likely a scanned PDF. Try optional OCR.
+    try:
+        return ocr_pdf_bytes(content)
+    except OcrUnavailable:
+        raise ResumeTextExtractionError(
+            "PDF 中没有可提取文本，可能是扫描件；当前环境未启用 OCR"
+        ) from None
+    except Exception as exc:
+        raise ResumeTextExtractionError("扫描件识别失败，请上传清晰文件") from exc

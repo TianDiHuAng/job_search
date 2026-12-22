@@ -94,7 +94,8 @@ def test_extracts_docx_paragraphs_and_tables_in_source_order() -> None:
 
 
 def test_extracts_pdf_text() -> None:
-    assert "Jane Doe" in extract_resume_text("resume.pdf", _pdf_bytes("Jane Doe"))
+    text = "Jane Doe - Senior Software Engineer with Python"
+    assert "Jane Doe" in extract_resume_text("resume.pdf", _pdf_bytes(text))
 
 
 def test_docx_allows_max_length_paragraph_with_empty_and_trailing_chunks() -> None:
@@ -212,6 +213,8 @@ def test_pdf_discards_oversized_trailing_whitespace_with_bounded_pending_state(
         def extract_text(self) -> str:
             return self.text
 
+    long_text = "Jane Doe - Senior Software Engineer with Python experience"
+
     class Pdf:
         def __enter__(self):
             return self
@@ -219,7 +222,7 @@ def test_pdf_discards_oversized_trailing_whitespace_with_bounded_pending_state(
         def __exit__(self, *_args) -> None:
             return None
 
-        pages = [Page("Jane Doe"), Page(" " * (MAX_EXTRACTED_CHARS * 4))]
+        pages = [Page(long_text), Page(" " * (MAX_EXTRACTED_CHARS * 4))]
 
     original_add = extract._BoundedTextAccumulator.add
     pending_lengths: list[int] = []
@@ -231,7 +234,7 @@ def test_pdf_discards_oversized_trailing_whitespace_with_bounded_pending_state(
     monkeypatch.setattr(pdfplumber, "open", lambda _source: Pdf())
     monkeypatch.setattr(extract._BoundedTextAccumulator, "add", tracked_add)
 
-    assert extract_resume_text("resume.pdf", _pdf_bytes("in-memory fixture")) == "Jane Doe"
+    assert extract_resume_text("resume.pdf", _pdf_bytes("in-memory fixture")) == long_text
     assert pending_lengths
     assert max(pending_lengths) <= MAX_EXTRACTED_CHARS
 

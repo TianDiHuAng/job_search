@@ -89,7 +89,7 @@ def test_parse_requires_authentication(client) -> None:
 @pytest.mark.parametrize(
     ("filename", "content"),
     [
-        ("resume.pdf", _pdf_bytes("Resume PDF text")),
+        ("resume.pdf", _pdf_bytes("Resume PDF text with plenty of embedded characters")),
         ("resume.docx", None),
         ("resume.TXT", "Text resume".encode()),
     ],

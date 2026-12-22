@@ -24,10 +24,14 @@ RUN pip install --upgrade pip && pip install -r /app/requirements.txt
 #                  PDF export renders text instead of "tofu" boxes.
 #  * poppler-utils - provides `pdftotext`, used by scripts/smoke.sh to assert
 #                    that Chinese text really ends up in the rendered PDF.
+#  * tesseract-ocr / tesseract-ocr-eng / tesseract-ocr-chi-sim - optional OCR
+#                  engine for scanned resumes and images; the Python side
+#                  degrades gracefully when the binary is absent.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         libatomic1 ca-certificates \
         fonts-noto-cjk fonts-noto-color-emoji poppler-utils \
+        tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim \
     && rm -rf /var/lib/apt/lists/*
 
 # Playwright's Chromium plus the OS libraries it needs for PDF rendering.
