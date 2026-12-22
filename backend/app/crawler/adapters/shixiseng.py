@@ -242,6 +242,13 @@ class ShixisengAdapter:
         page_num = max(1, int(checkpoint.page or 1))
         try:
             await ctx.goto(self._search_url(params, page_num))
+            wait_for = getattr(ctx, "wait_for", None)
+            if callable(wait_for):
+                try:
+                    await wait_for(_CARD_SELECTORS[0], timeout_ms=15000)
+                except Exception:
+                    # Best-effort: the card query below is still the source of truth.
+                    pass
             elements = await _first_cards(ctx, _CARD_SELECTORS)
             if len(elements) > MAX_CARDS_PER_PAGE:
                 raise AdapterError(

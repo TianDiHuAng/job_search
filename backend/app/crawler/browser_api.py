@@ -11,7 +11,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlmodel import Session, select
 
 from app.models import SiteSession
@@ -37,6 +37,16 @@ class _SelectorRequest(BaseModel):
 
 class _GotoRequest(BaseModel):
     url: str = Field(min_length=1, max_length=2048)
+
+
+class _WaitForRequest(BaseModel):
+    selector: str = Field(min_length=1, max_length=200)
+    timeout_ms: int = Field(default=15000)
+
+    @field_validator("timeout_ms")
+    @classmethod
+    def _clamp_timeout(cls, value: int) -> int:
+        return max(1000, min(30000, value))
 
 
 class _ReadRequest(_SelectorRequest):
@@ -264,6 +274,19 @@ def create_app(
             raise
         except Exception:
             raise HTTPException(status_code=502, detail="Page query failed.") from None
+
+    @service_app.post("/internal/contexts/{context_id}/wait-for")
+    async def wait_for(context_id: str, body: _WaitForRequest, request: Request) -> dict[str, bool]:
+        context = rpc_context(context_id, request)
+        try:
+            await context.page.wait_for_selector(
+                body.selector, timeout=body.timeout_ms, state="attached"
+            )
+            return {"found": True}
+        except Exception:
+            # A timeout (or any selector wait failure) is reported as "not found".
+            # Never surface the raw page, selector or page error to the worker.
+            return {"found": False}
 
     async def resolve_element(context: _RpcContext, selector: str, element_id: str | None):
         if element_id:

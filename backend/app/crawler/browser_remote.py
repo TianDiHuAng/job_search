@@ -31,6 +31,14 @@ class _RemoteContext:
         )
         self.current_url = result.get("current_url", "")
 
+    async def wait_for(self, selector: str, timeout_ms: int = 15000) -> bool:
+        result = await self.provider._request(
+            "POST",
+            f"/internal/contexts/{self.context_id}/wait-for",
+            json={"selector": selector, "timeout_ms": timeout_ms},
+        )
+        return bool(result.get("found"))
+
     async def query_all(self, selector: str) -> list[_RemoteElement]:
         result = await self.provider._request(
             "POST", f"/internal/contexts/{self.context_id}/query-all", json={"selector": selector}

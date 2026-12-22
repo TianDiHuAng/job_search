@@ -165,3 +165,84 @@ def test_production_worker_uses_configured_browser_service(monkeypatch):
     assert isinstance(crawler.browser_provider, BrowserServiceSessionProvider)
     assert crawler.browser_provider.base_url == "http://browser-service:8765"
     assert crawler.browser_provider.worker_token == "rpc-test-token"
+
+
+class WaitForPage(FakePage):
+    def __init__(self, *, found: bool):
+        super().__init__()
+        self.found = found
+        self.wait_calls: list[tuple[str, int | None, str | None]] = []
+
+    async def wait_for_selector(self, selector, timeout=None, state=None):
+        self.wait_calls.append((selector, timeout, state))
+        if not self.found:
+            raise RuntimeError("SECRET page detail: selector never attached")
+        return FakeElement()
+
+
+class WaitForProvider(FakeBrowserProvider):
+    def __init__(self, page: WaitForPage):
+        super().__init__()
+        self.context.pages = [page]
+
+
+def test_browser_rpc_wait_for_success_and_timeout(engine):
+    page = WaitForPage(found=True)
+    provider = WaitForProvider(page)
+    with Session(engine) as session:
+        user = User(email="wait-for@example.test", password_hash="test")
+        session.add(user)
+        session.commit()
+        session.add(
+            SiteSession(user_id=user.id, site="boss", status="ready", storage_ref="wait-for-ref")
+        )
+        session.commit()
+        user_id = user.id
+
+    rpc_token = "wait-for-token"
+    app = create_app(provider, session_factory=lambda: Session(engine), worker_token=rpc_token)
+    headers = {"Authorization": f"Bearer {rpc_token}"}
+    with TestClient(app) as client:
+        opened = client.post(
+            "/internal/contexts", headers=headers, json={"user_id": user_id, "site": "boss"}
+        )
+        assert opened.status_code == 200
+        context_id = opened.json()["context_id"]
+
+        found = client.post(
+            f"/internal/contexts/{context_id}/wait-for",
+            headers=headers,
+            json={"selector": ".job-card-box", "timeout_ms": 5000},
+        )
+        assert found.status_code == 200
+        assert found.json() == {"found": True}
+        assert page.wait_calls[-1] == (".job-card-box", 5000, "attached")
+
+        # An out-of-range timeout is clamped into 1000..30000, not rejected.
+        clamped = client.post(
+            f"/internal/contexts/{context_id}/wait-for",
+            headers=headers,
+            json={"selector": ".job-card-box", "timeout_ms": 10},
+        )
+        assert clamped.status_code == 200
+        assert page.wait_calls[-1][1] == 1000
+
+        # A selector longer than 200 characters is rejected by the input model.
+        too_long = client.post(
+            f"/internal/contexts/{context_id}/wait-for",
+            headers=headers,
+            json={"selector": "a" * 201, "timeout_ms": 5000},
+        )
+        assert too_long.status_code == 422
+
+        # Timeout path: {"found": False} and no raw page/error detail leaks.
+        page.found = False
+        timed_out = client.post(
+            f"/internal/contexts/{context_id}/wait-for",
+            headers=headers,
+            json={"selector": ".job-card-box", "timeout_ms": 5000},
+        )
+        assert timed_out.status_code == 200
+        assert timed_out.json() == {"found": False}
+        assert "SECRET" not in timed_out.text
+        assert "Traceback" not in timed_out.text

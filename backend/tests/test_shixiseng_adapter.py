@@ -90,6 +90,10 @@ class FakeContext:
         elif self.search_html:
             self._doc = self._parse(self.search_html)
 
+    async def wait_for(self, selector: str, timeout_ms: int = 15000) -> bool:
+        # Local HTML is already parsed, so the card is available immediately.
+        return True
+
     async def query_all(self, selector: str) -> list:
         return self._doc.xpath(_selector_to_xpath(selector))
 
